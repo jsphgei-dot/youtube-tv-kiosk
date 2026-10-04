@@ -11,12 +11,12 @@ Both versions identify as a PS4 (Cobalt) client. That is what makes `youtube.com
 
 ## Releases
 
-Linux and Windows are released separately. Each release zip is ready to use and includes uBlock Origin, which is not committed to this repo.
+Each release has a separate zip for each platform. Each zip is ready to use and includes uBlock Origin, which is not committed to this repo.
 
-| Platform | Folder | Release tag |
+| Platform | Folder | Release zip |
 |---|---|---|
-| Linux (Bazzite / Fedora Atomic, KDE Plasma on Wayland) | [`linux/`](linux/) | `linux-v*` |
-| Windows 10 / 11 | [`windows/`](windows/) | `windows-v*` |
+| Linux (Bazzite / Fedora Atomic, KDE Plasma on Wayland) | [`linux/`](linux/) | `youtube-tv-kiosk-linux.zip` |
+| Windows 10 / 11 | [`windows/`](windows/) | `youtube-tv-kiosk-windows.zip` |
 
 ## Linux setup
 
