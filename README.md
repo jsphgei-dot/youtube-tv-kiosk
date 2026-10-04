@@ -1,0 +1,45 @@
+# YouTube TV Kiosk
+
+A controller friendly YouTube TV (`youtube.com/tv`) kiosk for a living room HTPC, launched from Steam Big Picture. It runs Brave in kiosk mode with a small generated extension that:
+
+* forces the highest available playback quality
+* skips sponsor segments using SponsorBlock
+* skips ads that uBlock Origin can't strip on the TV interface (stitched ads), logging what it detects to the page's localStorage under `ytkiosk-adlog`
+* hides the Shorts shelf, dismisses "Are you still watching?", and hides an idle mouse cursor
+
+Both versions identify as a PS4 (Cobalt) client. That is what makes `youtube.com/tv` serve its TV interface with full 4K60 playback.
+
+## Releases
+
+Linux and Windows are released separately. Each release zip is ready to use and includes uBlock Origin, which is not committed to this repo.
+
+| Platform | Folder | Release tag |
+|---|---|---|
+| Linux (Bazzite / Fedora Atomic, KDE Plasma on Wayland) | [`linux/`](linux/) | `linux-v*` |
+| Windows 10 / 11 | [`windows/`](windows/) | `windows-v*` |
+
+## Linux setup
+
+Requires the Brave flatpak (`com.brave.Browser`), the AntiMicroX flatpak (`io.github.antimicrox.antimicrox`) and `wmctrl`.
+
+1. Copy `youtube-tv-kiosk.sh` to `~/.local/bin/` and make it executable.
+2. Copy `youtube-tv.gamecontroller.amgp` to your home folder.
+3. Copy the release's `ublock-origin` folder to `~/.var/app/com.brave.Browser/data/ublock-origin`.
+4. Add the script to Steam as a non Steam game, and set Steam Input to "Forced Off" for it. AntiMicroX handles the controller, because Steam Input's keyboard emulation doesn't work under KWin on Wayland.
+
+## Windows setup
+
+Requires Brave. Steam Input works on Windows, so AntiMicroX is optional.
+
+1. Extract the release zip anywhere.
+2. Add `youtube-tv-kiosk.cmd` to Steam as a non Steam game.
+3. Give it a Steam Input layout that maps the controller to the arrow keys, Enter and Escape.
+4. Optional: to use AntiMicroX instead, add `-AntiMicroX "C:\path\to\antimicrox.exe"` to the shortcut's launch options and set Steam Input to "Forced Off".
+
+The browser profile and generated extension are kept in `%LOCALAPPDATA%\YouTubeTVKiosk`. The `.cmd` launcher bypasses the PowerShell execution policy for this one script only. On a work managed PC, check that this is allowed first.
+
+## Notes
+
+* **AV1:** the extension reports AV1 as unsupported, because the original HTPC's GPU (AMD Renoir) has no AV1 hardware decode. On a GPU that has it, that block in the extension can be removed.
+* **Keep the user agent stable.** Switching the spoofed TV identity back and forth on one Google account can get TV playback throttled account wide.
+* **Terms and licenses:** this is a personal project. Ad blocking and user agent spoofing may conflict with YouTube's Terms of Service, so use it at your own discretion. uBlock Origin is GPLv3 licensed and ships with its own `LICENSE.txt`. SponsorBlock data comes from the public SponsorBlock API.
