@@ -5,34 +5,6 @@
     Object.defineProperty(window, "devicePixelRatio", { get: function () { return 4; }, configurable: true });
   } catch (e) {}
 
-  // Reports AV1 as unsupported to every codec check the player uses
-  // so 4K falls back to VP9 on GPUs without AV1 decode
-  function isAv1(type) {
-    return typeof type === "string" && /av01/i.test(type);
-  }
-  try {
-    var videoProto = HTMLMediaElement.prototype;
-    var originalCanPlayType = videoProto.canPlayType;
-    videoProto.canPlayType = function (type) {
-      if (isAv1(type)) return "";
-      return originalCanPlayType.call(this, type);
-    };
-    var originalIsTypeSupported = MediaSource.isTypeSupported;
-    MediaSource.isTypeSupported = function (type) {
-      if (isAv1(type)) return false;
-      return originalIsTypeSupported.call(MediaSource, type);
-    };
-  } catch (e) {}
-  try {
-    var originalDecodingInfo = MediaCapabilities.prototype.decodingInfo;
-    MediaCapabilities.prototype.decodingInfo = function (config) {
-      if (isAv1(config && config.video && config.video.contentType)) {
-        return Promise.resolve({ supported: false, smooth: false, powerEfficient: false });
-      }
-      return originalDecodingInfo.call(this, config);
-    };
-  } catch (e) {}
-
   // Finds the player by its API since its element id changes between YouTube builds
   // Shadow roots are forced open so the search can reach inside them
   try {

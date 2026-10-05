@@ -3,19 +3,14 @@ const assert = require("node:assert/strict");
 const { createKiosk } = require("./harness");
 
 const AV1 = 'video/mp4; codecs="av01.0.12M.08"';
-const VP9 = 'video/webm; codecs="vp09.00.51.08"';
 
-test("av1 is reported unsupported by every codec check", async () => {
+test("codec checks are left untouched so av1 works where the device supports it", async () => {
   const k = createKiosk();
   const s = k.sandbox;
-  assert.equal(s.HTMLMediaElement.prototype.canPlayType.call({}, AV1), "");
-  assert.equal(s.HTMLMediaElement.prototype.canPlayType.call({}, VP9), "probably");
-  assert.equal(s.MediaSource.isTypeSupported(AV1), false);
-  assert.equal(s.MediaSource.isTypeSupported(VP9), true);
+  assert.equal(s.HTMLMediaElement.prototype.canPlayType.call({}, AV1), "probably");
+  assert.equal(s.MediaSource.isTypeSupported(AV1), true);
   const av1 = await s.MediaCapabilities.prototype.decodingInfo.call({}, { video: { contentType: AV1 } });
-  const vp9 = await s.MediaCapabilities.prototype.decodingInfo.call({}, { video: { contentType: VP9 } });
-  assert.equal(av1.supported, false);
-  assert.equal(vp9.supported, true);
+  assert.equal(av1.supported, true);
 });
 
 test("escape plus enter opens the exit menu but escape alone does not", () => {

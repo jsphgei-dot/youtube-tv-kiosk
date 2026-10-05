@@ -2,8 +2,7 @@
 
 A controller friendly `youtube.com/tv` kiosk launched from Steam Big Picture. It runs Brave in kiosk mode with a small extension (`shared/inject.js`) that:
 
-* forces the best quality, falling back to 1080p and then 720p for videos that fail
-* blocks AV1 so 4K plays as VP9
+* forces the best quality, falling back to 1080p and then 720p for videos that error or stall (for example AV1 4K on GPUs without AV1 decode)
 * skips ads (muted, rewinding any overshoot) and SponsorBlock sponsor segments
 * hides Shorts, dismisses "Are you still watching?", and hides an idle cursor
 
