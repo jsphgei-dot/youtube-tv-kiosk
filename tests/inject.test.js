@@ -222,7 +222,7 @@ test("the extension log keeps the newest 150 entries", () => {
   assert.equal(log[0].i, 200 - (150 - log.filter((e) => e.type !== "old").length), "oldest entries dropped");
 });
 
-test("ad end pauses briefly after unmuting and rewinding before resuming", () => {
+test("ad end stays muted through the rewind and unmutes only when playback resumes", () => {
   const k = createKiosk();
   k.advance(1500);
   for (let i = 0; i < 20; i++) {
@@ -242,10 +242,11 @@ test("ad end pauses briefly after unmuting and rewinding before resuming", () =>
   }
   assert.ok(ended, "ad break ended");
   assert.equal(k.video.paused, true, "paused right after the break");
-  assert.equal(k.video.muted, false, "already unmuted while paused");
+  assert.equal(k.video.muted, true, "still muted during the rewind");
   assert.equal(k.state.time, 5, "already rewound while paused");
   k.advance(600);
   assert.equal(k.video.paused, false, "resumed after the delay");
+  assert.equal(k.video.muted, false, "unmuted together with the resume");
 });
 
 // Plays at 60 fps for the given seconds dropping the given share of frames
@@ -298,4 +299,38 @@ test("frames dropped while paused or during ads are not counted", () => {
   k.video.paused = false;
   playFrames(k, 14, 0.05);
   assert.equal(k.state.loads.length, 0);
+});
+
+test("a pre-roll rewinds to where the video started instead of the beginning", () => {
+  const k = createKiosk();
+  k.advance(1500);
+  k.state.videoId = "vid2";
+  k.state.time = 754;
+  k.state.debugInfo = "SSAP, AD";
+  k.video.emit("timeupdate");
+  k.advance(1000);
+  k.state.debugInfo = "SSAP, CONTENT";
+  k.state.time = 900;
+  k.advance(3000);
+  assert.equal(k.state.seeks.at(-1), 754);
+  assert.equal(k.log("ad-end")[0].resumeAt, 754);
+});
+
+test("an ad starting during the post-ad pause does not leave the video stuck muted", () => {
+  const k = createKiosk();
+  k.advance(1500);
+  k.state.debugInfo = "SSAP, AD";
+  k.video.emit("timeupdate");
+  k.state.debugInfo = "SSAP, CONTENT";
+  let ended = false;
+  for (let i = 0; i < 60 && !ended; i++) {
+    k.advance(50);
+    ended = k.log("ad-end").length > 0;
+  }
+  k.state.debugInfo = "SSAP, AD";
+  k.advance(1000);
+  k.state.debugInfo = "SSAP, CONTENT";
+  k.advance(5000);
+  assert.equal(k.log("ad-end").length, 2);
+  assert.equal(k.video.muted, false);
 });

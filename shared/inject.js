@@ -222,6 +222,8 @@
   var adQuietTicks = 0;
   var contentSamples = [];
   var resumePoint = null;
+  var videoStart = { videoId: null, time: 0 };
+  var pendingMuted = null;
 
   function adLog(entry) {
     try {
@@ -266,6 +268,13 @@
     try { return (player.getVideoData() || {}).video_id; } catch (e) { return undefined; }
   }
 
+  // Records where a video started the first time its ID shows up which is the pre-roll rewind target
+  function noteVideoStart(player) {
+    var videoId = videoIdOf(player);
+    if (!videoId || videoId === videoStart.videoId) return;
+    videoStart = { videoId: videoId, time: playerTime(player) || 0 };
+  }
+
   function sampleContent(player) {
     contentSamples.push({ time: playerTime(player), videoId: videoIdOf(player), at: Date.now() });
     if (contentSamples.length > CONTENT_SAMPLES_MAX) contentSamples.shift();
@@ -294,9 +303,10 @@
       if (adActive && !video.muted) video.muted = true;
     });
     video.addEventListener("timeupdate", function () {
-      if (adActive) return;
       var player = findMoviePlayer();
       if (!player) return;
+      noteVideoStart(player);
+      if (adActive) return;
       if (isSsapAd(player)) handleAds(player, 0);
       else sampleContent(player);
     });
@@ -312,7 +322,7 @@
   }
 
   // Restores playback and rewinds any overskip to where the content left off or the start
-  // Pauses for AD_RESUME_DELAY_MS around the unmute and rewind so the first words are not lost
+  // Stays muted through the rewind and pauses AD_RESUME_DELAY_MS before unmuting and resuming
   function endAd(player, video) {
     var videoId = videoIdOf(player);
     var wasPlaying = !video.paused;
@@ -320,9 +330,10 @@
     adActive = false;
     adQuietTicks = 0;
     video.playbackRate = savedRate;
-    video.muted = savedMuted;
+    pendingMuted = savedMuted;
     savedRate = savedMuted = null;
-    var resumeAt = resumePoint && resumePoint.videoId === videoId ? resumePoint.time : 0;
+    var resumeAt = resumePoint && resumePoint.videoId === videoId ? resumePoint.time
+      : videoStart.videoId === videoId ? videoStart.time : 0;
     var endTime = playerTime(player);
     try {
       if (adActions.length && endTime > resumeAt + 1) {
@@ -330,7 +341,12 @@
         adActions.push("rewind");
       }
     } catch (e) {}
-    if (wasPlaying) setTimeout(function () { setPlaying(player, video, true); }, AD_RESUME_DELAY_MS);
+    setTimeout(function finishSkip() {
+      if (video.seeking) return video.addEventListener("seeked", finishSkip, { once: true });
+      if (!adActive && pendingMuted !== null) video.muted = pendingMuted;
+      pendingMuted = null;
+      if (wasPlaying) setPlaying(player, video, true);
+    }, AD_RESUME_DELAY_MS);
     adLog({
       type: "ad-end",
       secs: Math.round((Date.now() - adStartedAt) / 1000),
@@ -348,6 +364,7 @@
     if (!video) return;
     probePlayer(player);
     watchVideo(video);
+    noteVideoStart(player);
 
     var signals = [];
     if (isSsapAd(player)) signals.push("ssap");
@@ -379,7 +396,8 @@
       adStartedAt = Date.now();
       adActions = [];
       savedRate = video.playbackRate;
-      savedMuted = video.muted;
+      savedMuted = pendingMuted !== null ? pendingMuted : video.muted;
+      pendingMuted = null;
       resumePoint = sampleBefore(Date.now() - lagMs);
       adLog({
         type: "ad-start",
