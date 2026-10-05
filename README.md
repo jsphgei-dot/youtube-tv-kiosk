@@ -2,7 +2,7 @@
 
 A controller friendly `youtube.com/tv` kiosk launched from Steam Big Picture. It runs Brave in kiosk mode with a small extension (`shared/inject.js`) that:
 
-* forces the best quality, falling back to 1080p and then 720p for videos that error or stall (for example AV1 4K on GPUs without AV1 decode)
+* forces the best quality, falling back to 1080p and then 720p for videos that error, stall or drop too many frames (for example AV1 4K on GPUs without AV1 decode)
 * skips ads (muted, rewinding any overshoot) and SponsorBlock sponsor segments
 * hides Shorts, dismisses "Are you still watching?", and hides an idle cursor
 
@@ -30,6 +30,13 @@ The launcher source is in `launcher/` (rebuild with `build-launcher.cmd`). It is
 ## Exiting
 
 Hold **L3 + R3** for a second, or hold **Escape + Enter** (A + B with the AntiMicroX profile). Pick Exit in the popup. Cancel is the default.
+
+## Settings
+
+**Dropped frame threshold** (default 20). When more than this percent of frames drop over 10 seconds of playback, the video falls back to a lower quality. If playback looks fine to you at a higher drop rate, raise it, or set it to 0 to turn the check off.
+
+* Linux: put `YTKIOSK_DROPPED_FRAME_PERCENT=35 %command%` in the Steam launch options.
+* Windows: add `-DroppedFramePercent 35` to the launch options.
 
 ## Development
 

@@ -57,7 +57,18 @@ function createKiosk(options = {}) {
     },
   });
 
-  const state = { time: 0, videoId: "vid1", debugInfo: "SSAP, CONTENT", seeks: [], qualities: [], loads: [], fetches: [], fetchResponse: null };
+  const state = {
+    time: 0,
+    videoId: "vid1",
+    debugInfo: "SSAP, CONTENT",
+    seeks: [],
+    qualities: [],
+    loads: [],
+    fetches: [],
+    fetchResponse: null,
+    frames: { total: 0, dropped: 0 },
+  };
+  video.getVideoPlaybackQuality = () => ({ totalVideoFrames: state.frames.total, droppedVideoFrames: state.frames.dropped });
   const player = new FakeElement("DIV", {
     isConnected: true,
     children: [video],
@@ -148,7 +159,9 @@ function createKiosk(options = {}) {
     },
   };
   vm.createContext(sandbox);
-  vm.runInContext(fs.readFileSync(INJECT_PATH, "utf8"), sandbox);
+  let source = fs.readFileSync(INJECT_PATH, "utf8");
+  for (const [placeholder, value] of Object.entries(options.replace || {})) source = source.split(placeholder).join(value);
+  vm.runInContext(source, sandbox);
 
   function advance(ms) {
     const end = clock.now + ms;

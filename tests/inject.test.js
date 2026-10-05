@@ -247,3 +247,55 @@ test("ad end pauses briefly after unmuting and rewinding before resuming", () =>
   k.advance(600);
   assert.equal(k.video.paused, false, "resumed after the delay");
 });
+
+// Plays at 60 fps for the given seconds dropping the given share of frames
+function playFrames(k, seconds, droppedShare) {
+  for (let i = 0; i < seconds * 4; i++) {
+    k.state.frames.total += 15;
+    k.state.frames.dropped += Math.round(15 * droppedShare);
+    k.state.time += 0.25;
+    k.video.currentTime += 0.25;
+    k.advance(250);
+  }
+}
+
+test("heavy frame drops step quality down with the default 20 percent threshold", () => {
+  const k = createKiosk();
+  k.advance(1500);
+  playFrames(k, 14, 0.4);
+  assert.equal(k.state.loads.length, 1);
+  assert.match(k.log("quality-fallback")[0].reason, /^dropped 4\d%$/);
+});
+
+test("light frame drops below the threshold do not trigger a fallback", () => {
+  const k = createKiosk();
+  k.advance(1500);
+  playFrames(k, 30, 0.1);
+  assert.equal(k.state.loads.length, 0);
+});
+
+test("the dropped frame threshold can be raised by the launcher setting", () => {
+  const k = createKiosk({ replace: { __YTKIOSK_DROPPED_FRAME_PERCENT__: "50" } });
+  k.advance(1500);
+  playFrames(k, 30, 0.4);
+  assert.equal(k.state.loads.length, 0);
+});
+
+test("a dropped frame threshold of 0 turns the check off", () => {
+  const k = createKiosk({ replace: { __YTKIOSK_DROPPED_FRAME_PERCENT__: "0" } });
+  k.advance(1500);
+  playFrames(k, 30, 0.9);
+  assert.equal(k.state.loads.length, 0);
+});
+
+test("frames dropped while paused or during ads are not counted", () => {
+  const k = createKiosk();
+  k.advance(1500);
+  k.video.paused = true;
+  k.state.frames.total += 600;
+  k.state.frames.dropped += 500;
+  k.advance(15000);
+  k.video.paused = false;
+  playFrames(k, 14, 0.05);
+  assert.equal(k.state.loads.length, 0);
+});

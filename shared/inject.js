@@ -45,6 +45,13 @@
   var QUALITY_CAPS_KEY = "ytkiosk-quality-caps";
   var QUALITY_CAPS_MAX = 200;
   var STALL_MS = 10000;
+  // Percent of frames dropped over DROPPED_FRAME_WINDOW_MS that triggers a fallback
+  // Launchers fill this in from their dropped frame setting and 0 turns the check off
+  var DROPPED_FRAME_SETTING = "__YTKIOSK_DROPPED_FRAME_PERCENT__";
+  var DROPPED_FRAME_PERCENT = /^\d+(\.\d+)?$/.test(DROPPED_FRAME_SETTING) ? Number(DROPPED_FRAME_SETTING) : 20;
+  var DROPPED_FRAME_WINDOW_MS = 10000;
+  var DROPPED_FRAME_MIN_FRAMES = 60;
+  var frameWindow = null;
   var qualityCaps = loadQualityCaps();
   var lastProgressTime = null;
   var lastProgressAt = 0;
@@ -106,6 +113,29 @@
     } else if (Date.now() - lastProgressAt >= STALL_MS) {
       lastProgressAt = Date.now();
       stepDownQuality(player, "stall");
+    }
+  }
+
+  // Steps quality down when too many frames drop while a video plays
+  function checkDroppedFrames(player, video) {
+    var quality = DROPPED_FRAME_PERCENT > 0 && video.getVideoPlaybackQuality && video.getVideoPlaybackQuality();
+    var videoId = videoIdOf(player);
+    if (!quality || adActive || video.paused || video.ended) {
+      frameWindow = null;
+      return;
+    }
+    if (!frameWindow || frameWindow.video !== video || frameWindow.videoId !== videoId ||
+        quality.totalVideoFrames < frameWindow.total) {
+      frameWindow = { video: video, videoId: videoId, total: quality.totalVideoFrames,
+        dropped: quality.droppedVideoFrames, at: Date.now() };
+      return;
+    }
+    if (Date.now() - frameWindow.at < DROPPED_FRAME_WINDOW_MS) return;
+    var frames = quality.totalVideoFrames - frameWindow.total;
+    var percent = frames ? (quality.droppedVideoFrames - frameWindow.dropped) / frames * 100 : 0;
+    frameWindow = null;
+    if (frames >= DROPPED_FRAME_MIN_FRAMES && percent > DROPPED_FRAME_PERCENT) {
+      stepDownQuality(player, "dropped " + Math.round(percent) + "%");
     }
   }
 
@@ -484,7 +514,9 @@
     logPlaybackCodec(player);
     skipSponsorSegments(player);
     var video = videoOf(player);
-    if (video) checkStall(player, video);
+    if (!video) return;
+    checkStall(player, video);
+    checkDroppedFrames(player, video);
   }, 1500);
 
   // Page text checks share one walk of the page per second

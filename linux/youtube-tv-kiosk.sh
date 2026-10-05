@@ -84,7 +84,15 @@ EOF
 
 # Random per-launch token the exit popup writes into the page title
 EXIT_TOKEN="ytkiosk-exit-$(tr -d '-' < /proc/sys/kernel/random/uuid)"
-sed "s/__YTKIOSK_EXIT_TOKEN__/$EXIT_TOKEN/g" "$INJECT_SRC" > "$EXT_DIR/inject.js"
+# Dropped frame percent that triggers a quality fallback with 0 turning the check off
+DROPPED_FRAME_PERCENT="${YTKIOSK_DROPPED_FRAME_PERCENT:-20}"
+if ! [[ "$DROPPED_FRAME_PERCENT" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+  echo "Warning: YTKIOSK_DROPPED_FRAME_PERCENT must be a number, using 20." >&2
+  DROPPED_FRAME_PERCENT=20
+fi
+sed -e "s/__YTKIOSK_EXIT_TOKEN__/$EXIT_TOKEN/g" \
+  -e "s/__YTKIOSK_DROPPED_FRAME_PERCENT__/$DROPPED_FRAME_PERCENT/g" \
+  "$INJECT_SRC" > "$EXT_DIR/inject.js"
 sed -i "s/__YTKIOSK_EXIT_TOKEN__/$EXIT_TOKEN/g" "$EXT_DIR/exit-bridge.js"
 
 if [ -f "$UBO_DIR/manifest.json" ]; then

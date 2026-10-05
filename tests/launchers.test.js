@@ -62,9 +62,11 @@ test("both launchers load the shared inject.js and swap in the exit token", () =
   const linux = fs.readFileSync(LINUX, "utf8");
   const windows = fs.readFileSync(WINDOWS, "utf8");
   assert.match(linux, /shared\/inject\.js/);
-  assert.match(linux, /s\/__YTKIOSK_EXIT_TOKEN__\/\$EXIT_TOKEN\/g" "\$INJECT_SRC"/);
+  assert.match(linux, /s\/__YTKIOSK_EXIT_TOKEN__\/\$EXIT_TOKEN\/g/);
+  assert.match(linux, /s\/__YTKIOSK_DROPPED_FRAME_PERCENT__\/\$DROPPED_FRAME_PERCENT\/g/);
   assert.match(windows, /shared\\inject\.js/);
   assert.match(windows, /Replace\('__YTKIOSK_EXIT_TOKEN__', \$ExitToken\)/);
+  assert.match(windows, /Replace\('__YTKIOSK_DROPPED_FRAME_PERCENT__', \$droppedFrameSetting\)/);
   assert.match(fs.readFileSync(INJECT_PATH, "utf8"), /__YTKIOSK_EXIT_TOKEN__/);
   assert.match(heredoc(linux, "exit-bridge.js"), /__YTKIOSK_EXIT_TOKEN__/);
 });

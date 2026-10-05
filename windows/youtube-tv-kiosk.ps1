@@ -11,7 +11,10 @@ param(
 
     # Optional: path to antimicrox.exe, for controller mapping outside Steam Input.
     [string]$AntiMicroX,
-    [string]$AntiMicroXProfile
+    [string]$AntiMicroXProfile,
+
+    # Percent of frames dropped over 10 seconds that triggers a quality fallback and 0 turns the check off
+    [ValidateRange(0, 100)][double]$DroppedFramePercent = 20
 )
 
 # Windows PowerShell 5.1 leaves $PSScriptRoot empty inside param() defaults, so
@@ -99,7 +102,9 @@ try {
     $injectSource = Join-Path $PSScriptRoot 'inject.js'
     if (-not (Test-Path -LiteralPath $injectSource)) { $injectSource = Join-Path $PSScriptRoot '..\shared\inject.js' }
     $injectJs = [System.IO.File]::ReadAllText($injectSource)
-    Write-Utf8NoBom (Join-Path $ExtDir 'inject.js') $injectJs.Replace('__YTKIOSK_EXIT_TOKEN__', $ExitToken)
+    $droppedFrameSetting = $DroppedFramePercent.ToString([System.Globalization.CultureInfo]::InvariantCulture)
+    $injectJs = $injectJs.Replace('__YTKIOSK_EXIT_TOKEN__', $ExitToken).Replace('__YTKIOSK_DROPPED_FRAME_PERCENT__', $droppedFrameSetting)
+    Write-Utf8NoBom (Join-Path $ExtDir 'inject.js') $injectJs
 
     $extensions = $ExtDir
     if (Test-Path -LiteralPath (Join-Path $UBlockDir 'manifest.json')) {
