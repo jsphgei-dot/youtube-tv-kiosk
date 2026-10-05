@@ -33,21 +33,21 @@ Requires Brave. Steam Input works on Windows, so AntiMicroX is optional.
 
 1. Extract the release zip anywhere.
 2. In Steam, choose Add a Non Steam Game and select `youtube-tv-kiosk.exe`. (Steam's picker only accepts `.exe` files, which is why the launcher exists.)
-3. Give it a Steam Input layout that maps the controller to the arrow keys, Enter and Escape, plus F9 for the exit menu (see below).
+3. Give it a Steam Input layout that maps the controller to the arrow keys, Enter and Escape (see Exiting below).
 4. Optional: to use AntiMicroX instead, add `-AntiMicroX "C:\path\to\antimicrox.exe"` to the shortcut's launch options and set Steam Input to "Forced Off".
 
 `youtube-tv-kiosk.exe` is a small launcher that runs `youtube-tv-kiosk.ps1` with no console window, passes launch options through, and stays running until the kiosk closes, so Steam's Stop button closes Brave too. Its source and build script are in `launcher/`. To rebuild it, run `launcher\build-launcher.cmd` (it uses the C# compiler included with Windows). `youtube-tv-kiosk.cmd` still works for launching from Explorer or a shortcut.
 
 The browser profile and generated extension are kept in `%LOCALAPPDATA%\YouTubeTVKiosk`. The launcher bypasses the PowerShell execution policy for this one script only. On a work managed PC, check that this is allowed first. The launcher is unsigned, so Windows SmartScreen or antivirus software may warn about it the first time.
 
-### Exiting
+## Exiting
 
-Open the exit menu with the keyboard (**F9**) or the controller (hold **View/Back + Menu/Start** for one second). It asks "Exit YouTube?" with Cancel selected first:
+Works the same on Linux and Windows. Open the exit menu with the keyboard (hold **Escape + Enter** together) or the controller (hold **L3 + R3**, both sticks pressed in, for one second). It asks "Exit YouTube?" with Cancel selected first:
 
 * Arrow keys or the d-pad choose, **Enter** or **A** confirms, **Escape** or **B** cancels.
 * Choosing Exit closes the kiosk and returns to Steam.
 
-Keyboard works by default, so with a Steam Input layout, bind a button or chord to **F9**. The controller combo is read directly from the gamepad, so it works when Brave can see the controller itself, as with Steam Input set to "Forced Off" (the AntiMicroX setup).
+When the controller's A and B buttons send Enter and Escape (as with the bundled AntiMicroX profile), holding **A + B** sends the keyboard chord too. The L3 + R3 combo is read directly from the gamepad, so it works whenever Brave can see the controller itself, as with Steam Input set to "Forced Off" (the AntiMicroX setup, required on Linux).
 
 ## Notes
 

@@ -508,19 +508,21 @@ try {
     if (player) handleAds(player);
   }, 1000);
 
-  // Exit combo: hold View/Back + Menu/Start on the controller for a second,
-  // or press F9 (for a Steam Input layout, bind a button or chord to F9),
+  // Exit combo: hold L3 + R3 (both sticks pressed in) on the controller for a second,
+  // or hold Escape + Enter together (A + B when they send Enter and Escape),
   // then confirm in the popup. A page can't close the browser window itself,
   // so choosing Exit puts this launch's one-time token in the page title, and
-  // the launcher script, which watches Brave's window title, closes Brave.
+  // whatever watches for that title (launcher or extension) closes Brave.
   // Top frame only, since this script also runs in every iframe.
   if (window.top !== window) return;
 
   var EXIT_TOKEN = "__YTKIOSK_EXIT_TOKEN__";
   var EXIT_HOLD_MS = 1000;
-  var PAD_BACK = 8, PAD_START = 9, PAD_A = 0, PAD_B = 1;
-  var PAD_UP = 12, PAD_DOWN = 13, PAD_LEFT = 14, PAD_RIGHT = 15;
-  var PAD_WATCHED = [PAD_A, PAD_B, PAD_BACK, PAD_START, PAD_UP, PAD_DOWN, PAD_LEFT, PAD_RIGHT];
+  // Pads without the standard mapping report raw button order with L3 and R3 at 9 and 10
+  var PAD_BUTTONS = {
+    standard: { a: 0, b: 1, l3: 10, r3: 11, up: 12, down: 13, left: 14, right: 15 },
+    raw: { a: 0, b: 1, l3: 9, r3: 10 }
+  };
   var exitDialog = null;
   var exitButtons = [];
   var exitChoice = 0; // 0 = Cancel, 1 = Exit
@@ -607,13 +609,18 @@ try {
     document.title = EXIT_TOKEN;
   }
 
+  var keysDown = {};
+  window.addEventListener("blur", function () { keysDown = {}; });
   function onExitKey(e) {
+    if (e.type === "keydown") keysDown[e.key] = true;
+    if (e.type === "keyup") keysDown[e.key] = false;
+
     if (!exitDialog) {
       if (e.type === "keyup" && swallowKeyUp === e.key) {
         swallowKeyUp = null;
         e.preventDefault();
         e.stopImmediatePropagation();
-      } else if (e.type === "keydown" && e.key === "F9") {
+      } else if (e.type === "keydown" && keysDown.Escape && keysDown.Enter) {
         e.preventDefault();
         e.stopImmediatePropagation();
         openExitDialog();
@@ -623,7 +630,7 @@ try {
     // Popup open: nothing reaches YouTube.
     e.preventDefault();
     e.stopImmediatePropagation();
-    if (e.type !== "keydown" || exiting) return;
+    if (e.type !== "keydown" || e.repeat || exiting) return;
     if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
       exitChoice = 0;
       renderExitChoice();
@@ -653,21 +660,22 @@ try {
     for (var p = 0; p < pads.length; p++) {
       var pad = pads[p];
       if (!pad) continue;
-      for (var w = 0; w < PAD_WATCHED.length; w++) {
-        var b = pad.buttons[PAD_WATCHED[w]];
-        if (b && b.pressed) { pressed[PAD_WATCHED[w]] = true; any = true; }
+      var map = pad.mapping === "standard" ? PAD_BUTTONS.standard : PAD_BUTTONS.raw;
+      for (var name in map) {
+        var b = pad.buttons[map[name]];
+        if (b && b.pressed) { pressed[name] = true; any = true; }
       }
     }
     function edge(i) { return pressed[i] && !prevPressed[i]; }
 
     if (exitDialog && !exiting) {
-      if (edge(PAD_LEFT) || edge(PAD_UP)) { exitChoice = 0; renderExitChoice(); }
-      if (edge(PAD_RIGHT) || edge(PAD_DOWN)) { exitChoice = 1; renderExitChoice(); }
-      if (edge(PAD_A)) confirmExitChoice();
-      else if (edge(PAD_B)) closeExitDialog();
+      if (edge("left") || edge("up")) { exitChoice = 0; renderExitChoice(); }
+      if (edge("right") || edge("down")) { exitChoice = 1; renderExitChoice(); }
+      if (edge("a")) confirmExitChoice();
+      else if (edge("b")) closeExitDialog();
     } else if (!exitDialog) {
       if (padsBlocked && !any) padsBlocked = false;
-      if (pressed[PAD_BACK] && pressed[PAD_START]) {
+      if (pressed.l3 && pressed.r3) {
         if (!comboSince) comboSince = Date.now();
         else if (Date.now() - comboSince >= EXIT_HOLD_MS) {
           comboSince = 0;
