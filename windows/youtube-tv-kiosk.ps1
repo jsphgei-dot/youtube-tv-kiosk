@@ -29,12 +29,17 @@ param(
     # page and miss some ads on the youtube.com/tv surface. Its filter lists
     # self-update; the extension itself only changes when this folder is
     # replaced with a newer release.
-    [string]$UBlockDir = (Join-Path $PSScriptRoot 'ublock-origin'),
+    [string]$UBlockDir,
 
     # Optional: path to antimicrox.exe, for controller mapping outside Steam Input.
     [string]$AntiMicroX,
-    [string]$AntiMicroXProfile = (Join-Path $PSScriptRoot 'youtube-tv.gamecontroller.amgp')
+    [string]$AntiMicroXProfile
 )
+
+# Windows PowerShell 5.1 leaves $PSScriptRoot empty inside param() defaults, so
+# the paths next to this script are filled in here instead.
+if (-not $UBlockDir) { $UBlockDir = Join-Path $PSScriptRoot 'ublock-origin' }
+if (-not $AntiMicroXProfile) { $AntiMicroXProfile = Join-Path $PSScriptRoot 'youtube-tv.gamecontroller.amgp' }
 
 $ErrorActionPreference = 'Stop'
 
@@ -123,7 +128,12 @@ try {
 }
 '@
 
-    Write-Utf8NoBom (Join-Path $ExtDir 'inject.js') @'
+    # One-time token the exit popup puts in the page title to ask this script
+    # to close Brave (see the exit combo section in inject.js). Random per
+    # launch, so no page or video title can trigger it by accident.
+    $ExitToken = 'ytkiosk-exit-' + [guid]::NewGuid().ToString('N')
+
+    $injectJs = @'
 (function () {
   try {
     Object.defineProperty(window.screen, "width", { get: function () { return 3840; }, configurable: true });
@@ -497,8 +507,181 @@ try {
     var player = findMoviePlayer();
     if (player) handleAds(player);
   }, 1000);
+
+  // Exit combo: hold View/Back + Menu/Start on the controller for a second,
+  // or press F9 (for a Steam Input layout, bind a button or chord to F9),
+  // then confirm in the popup. A page can't close the browser window itself,
+  // so choosing Exit puts this launch's one-time token in the page title, and
+  // the launcher script, which watches Brave's window title, closes Brave.
+  // Top frame only, since this script also runs in every iframe.
+  if (window.top !== window) return;
+
+  var EXIT_TOKEN = "__YTKIOSK_EXIT_TOKEN__";
+  var EXIT_HOLD_MS = 1000;
+  var PAD_BACK = 8, PAD_START = 9, PAD_A = 0, PAD_B = 1;
+  var PAD_UP = 12, PAD_DOWN = 13, PAD_LEFT = 14, PAD_RIGHT = 15;
+  var PAD_WATCHED = [PAD_A, PAD_B, PAD_BACK, PAD_START, PAD_UP, PAD_DOWN, PAD_LEFT, PAD_RIGHT];
+  var exitDialog = null;
+  var exitButtons = [];
+  var exitChoice = 0; // 0 = Cancel, 1 = Exit
+  var exiting = false;
+  var padsBlocked = false;
+  var swallowKeyUp = null;
+
+  // While the popup is open (and until every button driving it is released),
+  // hide the controller from the page so YouTube doesn't act on the same
+  // presses. Must be in place before the page's own script runs.
+  var originalGetGamepads = null;
+  try {
+    if (navigator.getGamepads) {
+      originalGetGamepads = navigator.getGamepads.bind(navigator);
+      Navigator.prototype.getGamepads = function () {
+        return padsBlocked ? [] : originalGetGamepads();
+      };
+    }
+  } catch (e) {}
+
+  function renderExitChoice() {
+    for (var i = 0; i < exitButtons.length; i++) {
+      var on = i === exitChoice;
+      exitButtons[i].style.background = on ? "#f1f1f1" : "rgba(255,255,255,0.12)";
+      exitButtons[i].style.color = on ? "#0f0f0f" : "#f1f1f1";
+      exitButtons[i].style.transform = on ? "scale(1.06)" : "none";
+    }
+  }
+
+  function openExitDialog() {
+    if (exitDialog || exiting) return;
+    exitDialog = document.createElement("div");
+    exitDialog.style.cssText = "position:fixed;inset:0;z-index:2147483647;display:flex;" +
+      "align-items:center;justify-content:center;background:rgba(0,0,0,0.78);" +
+      "font-family:Roboto,'YouTube Sans',Arial,sans-serif;";
+    var box = document.createElement("div");
+    box.style.cssText = "background:#212121;color:#f1f1f1;padding:56px 72px;border-radius:24px;" +
+      "text-align:center;box-shadow:0 16px 48px rgba(0,0,0,0.6);";
+    var title = document.createElement("div");
+    title.textContent = "Exit YouTube?";
+    title.style.cssText = "font-size:44px;font-weight:500;margin-bottom:16px;";
+    var hint = document.createElement("div");
+    hint.textContent = "A to choose, B to go back";
+    hint.style.cssText = "font-size:24px;color:#aaa;margin-bottom:44px;";
+    var row = document.createElement("div");
+    row.style.cssText = "display:flex;gap:32px;justify-content:center;";
+    exitButtons = ["Cancel", "Exit"].map(function (label, i) {
+      var b = document.createElement("div");
+      b.textContent = label;
+      b.style.cssText = "font-size:32px;font-weight:500;padding:18px 56px;border-radius:999px;" +
+        "cursor:pointer;transition:transform 120ms,background 120ms;";
+      b.addEventListener("click", function () { exitChoice = i; confirmExitChoice(); });
+      row.appendChild(b);
+      return b;
+    });
+    box.appendChild(title);
+    box.appendChild(hint);
+    box.appendChild(row);
+    exitDialog.appendChild(box);
+    exitChoice = 0; // default to the safe option
+    renderExitChoice();
+    padsBlocked = true;
+    document.documentElement.appendChild(exitDialog);
+  }
+
+  function closeExitDialog() {
+    if (exitDialog) exitDialog.remove();
+    exitDialog = null;
+  }
+
+  function confirmExitChoice() {
+    if (exitChoice !== 1) {
+      closeExitDialog();
+      return;
+    }
+    exiting = true;
+    // textContent, not innerHTML: YouTube enforces Trusted Types, which
+    // makes any innerHTML assignment throw.
+    exitDialog.firstChild.textContent = "Closing YouTube";
+    exitDialog.firstChild.style.fontSize = "40px";
+    setInterval(function () {
+      if (document.title !== EXIT_TOKEN) document.title = EXIT_TOKEN;
+    }, 200);
+    document.title = EXIT_TOKEN;
+  }
+
+  function onExitKey(e) {
+    if (!exitDialog) {
+      if (e.type === "keyup" && swallowKeyUp === e.key) {
+        swallowKeyUp = null;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      } else if (e.type === "keydown" && e.key === "F9") {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        openExitDialog();
+      }
+      return;
+    }
+    // Popup open: nothing reaches YouTube.
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (e.type !== "keydown" || exiting) return;
+    if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+      exitChoice = 0;
+      renderExitChoice();
+    } else if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+      exitChoice = 1;
+      renderExitChoice();
+    } else if (e.key === "Enter" || e.key === " ") {
+      swallowKeyUp = e.key;
+      confirmExitChoice();
+    } else if (e.key === "Escape" || e.key === "Backspace" || e.key === "GoBack" || e.key === "BrowserBack") {
+      swallowKeyUp = e.key;
+      closeExitDialog();
+    }
+  }
+  ["keydown", "keyup", "keypress"].forEach(function (type) {
+    window.addEventListener(type, onExitKey, true);
+  });
+
+  var comboSince = 0;
+  var prevPressed = {};
+  setInterval(function () {
+    if (!originalGetGamepads) return;
+    var pads;
+    try { pads = originalGetGamepads(); } catch (e) { return; }
+    var pressed = {};
+    var any = false;
+    for (var p = 0; p < pads.length; p++) {
+      var pad = pads[p];
+      if (!pad) continue;
+      for (var w = 0; w < PAD_WATCHED.length; w++) {
+        var b = pad.buttons[PAD_WATCHED[w]];
+        if (b && b.pressed) { pressed[PAD_WATCHED[w]] = true; any = true; }
+      }
+    }
+    function edge(i) { return pressed[i] && !prevPressed[i]; }
+
+    if (exitDialog && !exiting) {
+      if (edge(PAD_LEFT) || edge(PAD_UP)) { exitChoice = 0; renderExitChoice(); }
+      if (edge(PAD_RIGHT) || edge(PAD_DOWN)) { exitChoice = 1; renderExitChoice(); }
+      if (edge(PAD_A)) confirmExitChoice();
+      else if (edge(PAD_B)) closeExitDialog();
+    } else if (!exitDialog) {
+      if (padsBlocked && !any) padsBlocked = false;
+      if (pressed[PAD_BACK] && pressed[PAD_START]) {
+        if (!comboSince) comboSince = Date.now();
+        else if (Date.now() - comboSince >= EXIT_HOLD_MS) {
+          comboSince = 0;
+          openExitDialog();
+        }
+      } else {
+        comboSince = 0;
+      }
+    }
+    prevPressed = pressed;
+  }, 50);
 })();
 '@
+    Write-Utf8NoBom (Join-Path $ExtDir 'inject.js') $injectJs.Replace('__YTKIOSK_EXIT_TOKEN__', $ExitToken)
 
     $extensions = $ExtDir
     if (Test-Path -LiteralPath (Join-Path $UBlockDir 'manifest.json')) {
@@ -523,6 +706,23 @@ try {
         '--disable-features=TranslateUI',
         'https://www.youtube.com/tv'
     )
+    # Brave gets stopped outright when Steam ends the game, and sometimes on
+    # exit (see below), which it records as a crash and answers with a
+    # "restore pages" prompt on the next launch. Mark the last exit as normal.
+    $prefsFile = Join-Path $ProfileDir 'Default\Preferences'
+    if (Test-Path -LiteralPath $prefsFile) {
+        $prefs = [System.IO.File]::ReadAllText($prefsFile)
+        $fixed = $prefs -replace '"exit_type":\s*"[^"]*"', '"exit_type":"Normal"'
+        if ($fixed -ne $prefs) { Write-Utf8NoBom $prefsFile $fixed }
+    }
+
+    # Always start with just the YouTube TV tab: delete the saved session
+    # (open tabs and windows) so Brave has nothing to restore. Sign-in,
+    # cookies and settings live elsewhere in the profile and are kept.
+    foreach ($session in 'Sessions', 'Current Session', 'Current Tabs', 'Last Session', 'Last Tabs') {
+        Remove-Item -LiteralPath (Join-Path $ProfileDir "Default\$session") -Recurse -Force -ErrorAction SilentlyContinue
+    }
+
     if (-not $BravePath) { $BravePath = Find-Brave }
     $brave = Start-Process -FilePath $BravePath -ArgumentList $braveArgs -PassThru
 
@@ -547,6 +747,20 @@ try {
         Start-Sleep -Milliseconds 500
     }
 
+    # Wait for the kiosk to close, watching for the exit popup's token in the
+    # window title. Brave sometimes ignores a plain close request, so it's
+    # stopped outright if it hasn't exited after a few seconds.
+    while (-not $brave.HasExited) {
+        $brave.Refresh()
+        if ($brave.MainWindowTitle -like "*$ExitToken*") {
+            $brave.CloseMainWindow() | Out-Null
+            if (-not $brave.WaitForExit(5000)) {
+                Stop-Process -Id $brave.Id -Force -ErrorAction SilentlyContinue
+            }
+            break
+        }
+        Start-Sleep -Milliseconds 500
+    }
     $brave.WaitForExit()
 }
 finally {
