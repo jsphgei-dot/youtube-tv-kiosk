@@ -31,7 +31,7 @@ The launcher source is in `launcher/` (rebuild with `build-launcher.cmd`). It is
 
 Hold **L3 + R3** for a second, or hold **Escape + Enter** (A + B with the AntiMicroX profile). Pick Exit in the popup. Cancel is the default.
 
-L3 + R3 is used because every controller layout has it. If the machine also runs a global L3 + R3 close helper (like the original HTPC's `l3r3-quit`), the helper closes the kiosk instantly instead, and this menu won't appear. That's intended: the menu keeps the same combo working on standalone installs.
+L3 + R3 is used because every controller layout has it. If the machine also runs a global L3 + R3 close helper (like `l3r3-quit` on the original laptop), the helper closes the kiosk instantly instead, and this menu won't appear. That's intended: the menu keeps the same combo working on standalone installs.
 
 ## Settings
 
@@ -54,3 +54,7 @@ Run `npm install` once. A pre-commit hook then runs `npm test` (syntax checks an
 * Keep the spoofed PS4 user agent stable. Switching TV identities on one Google account can get playback throttled.
 * Personal project. Ad blocking and user agent spoofing may conflict with YouTube's Terms of Service, so use at your own discretion. uBlock Origin is GPLv3 and ships with its license. SponsorBlock data comes from its public API.
 * Troubleshooting data (ads, codecs, errors, fallbacks) is logged to localStorage under `ytkiosk-adlog`.
+
+---
+
+<sub>this code was made using ai assistance</sub>
