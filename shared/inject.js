@@ -5,12 +5,8 @@
     Object.defineProperty(window, "devicePixelRatio", { get: function () { return 4; }, configurable: true });
   } catch (e) {}
 
-  // This machine's GPU (AMD Renoir/Vega) has no AV1 hardware decode (confirmed
-  // via vainfo: VP9 profiles are listed, no AV1 profile at all), so an AV1
-  // rendition at 4K/60fps would fall back to software decode and stutter.
-  // Same fix DeckTube ships by default for the Steam Deck, which has the same
-  // gap: make the codec-support checks the player actually uses report AV1 as
-  // unsupported, so it falls back to VP9/H264 at the same resolution instead.
+  // Reports AV1 as unsupported to every codec check the player uses
+  // so 4K falls back to VP9 on GPUs without AV1 decode
   function isAv1(type) {
     return typeof type === "string" && /av01/i.test(type);
   }
@@ -37,20 +33,8 @@
     };
   } catch (e) {}
 
-  // The TV interface's player element doesn't use id="movie_player" (that's
-  // only on the regular youtube.com watch page); on youtube.com/tv it's
-  // something like id="ytlr-player__player-container-player" instead, an
-  // internal, version-specific id that could change on any YouTube update.
-  // getElementById("movie_player") was therefore silently finding nothing
-  // here the whole time, regardless of the screen/DPR spoof. Find the player
-  // by what it can do instead of what it's called: any element exposing the
-  // real player API (getAvailableQualityLevels/getVideoData) is the one we
-  // want, which stays correct even if the id or markup shape changes.
-  //
-  // Also walk into shadow roots defensively: none exist on this page today,
-  // but if a future YouTube build wraps the player in one, force every
-  // attachShadow call to "open" (must happen before the page's own script
-  // runs, hence document_start) so this search can still reach in.
+  // Finds the player by its API since its element id changes between YouTube builds
+  // Shadow roots are forced open so the search can reach inside them
   try {
     var ORIGINAL_ATTACH_SHADOW = Element.prototype.attachShadow;
     Element.prototype.attachShadow = function (init) {
@@ -216,17 +200,8 @@
     }
   }
 
-  // Ads stitched straight into the video stream ("SSAP", server side ad
-  // insertion) can't be stripped from the player response the way uBlock
-  // Origin handles regular ads, and uBO's own countermeasure for them
-  // explicitly bails out on youtube.com/tv. So handle them here: detect an ad
-  // by any of a few independent signals, then click Skip if it's offered,
-  // seek past it the way uBO's script does on the regular site, and failing
-  // both, fast forward through it muted. None of these signals are documented
-  // APIs, so every detection is logged to this page's localStorage under
-  // "ytkiosk-adlog" (readable from the profile on disk) to see which ones
-  // actually fire on this surface. Deliberately no remote debugging port for
-  // that: it risks getting this kiosk refused by the streaming side.
+  // Detects ads by stream debug info or on screen labels then clicks Skip or seeks past or fast forwards muted
+  // Every detection is logged under ytkiosk-adlog
   var AD_LOG_KEY = "ytkiosk-adlog";
   var AD_LOG_MAX = 150;
   var AD_TEXT = /^(skip( ads?)?|ad(\s*[\u00b7:.]?\s*\d+(\s*of\s*\d+)?)?|sponsored)$/i;
@@ -263,9 +238,7 @@
     }
   }
 
-  // Once per page load, record which player APIs exist on this surface, so
-  // the log shows whether the SSAP check can work here at all even before
-  // any ad has played.
+  // Logs which player APIs exist once per page load
   function probePlayer(player) {
     if (probedPlayer) return;
     probedPlayer = true;
@@ -428,11 +401,7 @@
     video.playbackRate = 16;
   }
 
-  // Best-effort text-based element finder, used below for the Shorts shelf
-  // and "are you still watching" dismissal: this TV interface's CSS classes
-  // are minified/hashed per build (e.g. "drtGKc rwARHc uoh6N"), not stable
-  // names, so matching by visible text is more durable than guessing a
-  // selector that'll break on the next YouTube deploy.
+  // Finds page text by its visible words since the TV interface uses hashed class names
   function textLeaves() {
     var all = document.querySelectorAll("*");
     var leaves = [];
@@ -452,9 +421,7 @@
     return findLeavesByText(pattern, leaves)[0] || null;
   }
 
-  // Hides the Shorts shelf on the TV home feed: the sidebar nav also has a
-  // "Shorts" label, so this checks every match for a shelf-shaped ancestor
-  // (not just the first) rather than stopping at the nav entry.
+  // Hides the Shorts shelf but not the Shorts nav entry by looking for a shelf ancestor
   function hideShortsShelf(leaves) {
     var headings = findLeavesByText(/^shorts$/i, leaves);
     for (var h = 0; h < headings.length; h++) {
@@ -469,10 +436,7 @@
     }
   }
 
-  // Auto-dismiss the periodic "Are you still watching?" prompt instead of
-  // leaving it sitting there waiting for a remote press. Best-effort: click
-  // whatever's pre-focused inside the dialog, TV UIs default focus to the
-  // safe/continue option, falling back to the first button-like element.
+  // Clicks the focused button on the Are you still watching prompt once per appearance
   var dismissedStillWatching = false;
   function findButtonLike(root) {
     var all = root.querySelectorAll ? root.querySelectorAll("*") : [];
@@ -500,11 +464,7 @@
     }
   }
 
-  // Hide the mouse cursor after a few seconds of no movement (a controller
-  // has no cursor of its own, so it's only ever visible from a stray touch
-  // of the physical mouse) and show it again the instant it moves. Same
-  // technique the DeckTube kiosk project uses for this exact purpose: no
-  // OS-level dependency, just toggling the cursor CSS property.
+  // Hides the mouse cursor after a few idle seconds and shows it again on movement
   var CURSOR_IDLE_MS = 3000;
   var cursorHidden = false;
   var lastMouseActivity = Date.now();
@@ -550,12 +510,8 @@
     if (player) handleAds(player, AD_TICK_MS, leaves);
   }, AD_TICK_MS);
 
-  // Exit combo: hold L3 + R3 (both sticks pressed in) on the controller for a second,
-  // or hold Escape + Enter together (A + B when they send Enter and Escape),
-  // then confirm in the popup. A page can't close the browser window itself,
-  // so choosing Exit puts this launch's one-time token in the page title, and
-  // whatever watches for that title (launcher or extension) closes Brave.
-  // Top frame only, since this script also runs in every iframe.
+  // Exit menu opened by holding L3 and R3 or Escape and Enter in the top frame only
+  // Choosing Exit writes the launch token to the page title which gets Brave closed
   if (window.top !== window) return;
 
   var EXIT_TOKEN = "__YTKIOSK_EXIT_TOKEN__";
@@ -572,9 +528,7 @@
   var padsBlocked = false;
   var swallowKeyUp = null;
 
-  // While the popup is open (and until every button driving it is released),
-  // hide the controller from the page so YouTube doesn't act on the same
-  // presses. Must be in place before the page's own script runs.
+  // Hides the controller from the page while the exit menu is open and until its buttons are released
   var originalGetGamepads = null;
   try {
     if (navigator.getGamepads) {

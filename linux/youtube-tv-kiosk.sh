@@ -1,14 +1,8 @@
 #!/usr/bin/env bash
-# Kiosk-mode YouTube TV interface, controller-navigable via AntiMicroX keyboard mapping.
-# (Steam Input's own keyboard emulation doesn't work on this native Wayland session,
-# it relies on XTest, which KWin restricts. AntiMicroX uses a real uinput device
-# instead, which Wayland treats as genuine hardware input. Steam Input should be set
-# to "Forced Off" for this shortcut so the raw controller passes through untouched.)
+# Kiosk mode YouTube TV for Steam Big Picture on KDE Wayland
+# AntiMicroX maps the controller to keys so set Steam Input to Forced Off
 
-# The controller doesn't generate real keyboard/mouse events at the OS level (it's
-# raw joystick input, or Steam Input's synthetic keys only fire on actual presses),
-# so KDE's idle timer doesn't see "activity" while just watching video. Inhibit
-# sleep/screensaver for as long as this app is running, same as any video player.
+# Keeps the screen and system awake while the kiosk runs
 if [ -z "$YTKIOSK_INHIBITED" ]; then
   export YTKIOSK_INHIBITED=1
   exec systemd-inhibit --what=idle:sleep --who="YouTube Kiosk" --why="Media playback" "$0" "$@"
@@ -17,10 +11,7 @@ fi
 PROFILE_DIR="$HOME/.var/app/com.brave.Browser/config/youtube-tv-profile"
 mkdir -p "$PROFILE_DIR"
 
-# In case a previous run got hard-killed before its exit trap could fire, clear
-# out any lingering instance first so it doesn't keep grabbing the controller
-# (and interfering with Switchfin / normal Big Picture navigation) after this
-# session ends.
+# Stops any AntiMicroX left over from a run that was killed before cleanup
 flatpak kill io.github.antimicrox.antimicrox 2>/dev/null
 sleep 0.5
 
@@ -30,24 +21,11 @@ flatpak run io.github.antimicrox.antimicrox \
 ANTIMICROX_PID=$!
 trap 'kill "$ANTIMICROX_PID" 2>/dev/null; flatpak kill io.github.antimicrox.antimicrox 2>/dev/null' EXIT
 
-# Steam kills this process on exit (not a graceful quit), which can leave a stale
-# singleton lock behind and cause the browser to silently spin up a throwaway
-# profile instead of reusing this one. Clear it defensively on every launch.
+# Clears singleton locks a killed run can leave behind so Brave reuses this profile
 rm -f "$PROFILE_DIR/SingletonLock" "$PROFILE_DIR/SingletonSocket" "$PROFILE_DIR/SingletonCookie"
 
-# This extension forces the player to the highest quality available per video
-# (getAvailableQualityLevels() sometimes still under-reports vs what's really
-# available, so this re-asserts on an interval) and skips sponsor/self-promo
-# segments using SponsorBlock's community timestamp database, queried directly
-# by video ID since there's no official SponsorBlock build for the
-# youtube.com/tv surface this kiosk uses. It has to live under Brave's own
-# flatpak data dir since the sandbox can't see arbitrary paths on the host.
-#
-# The screen/DPR spoof in inject.js turned out not to be the real fix for anything;
-# the actual quality ceiling was tied to the spoofed user-agent below (see its
-# comment). Left in place since it's harmless and may still affect the app's
-# own "auto" quality heuristic before this extension's own force-quality call
-# kicks in.
+# Extension rebuilt on every launch from inject.js plus the Linux exit helpers
+# Lives under the Brave flatpak data dir because the sandbox cannot see other host paths
 EXT_DIR="$HOME/.var/app/com.brave.Browser/data/force-4k-ext"
 mkdir -p "$EXT_DIR"
 
@@ -60,10 +38,7 @@ if [ ! -f "$INJECT_SRC" ]; then
   exit 1
 fi
 
-# uBlock Origin, unpacked from its GitHub release (uBlock0_<ver>.chromium.zip).
-# Brave Shields' own lists mostly target the regular youtube.com page and miss
-# some ads on the youtube.com/tv surface. Its filter lists self-update; the
-# extension itself only changes when this folder is replaced with a newer release.
+# Unpacked uBlock Origin release folder which catches TV interface ads Brave Shields misses
 UBO_DIR="$HOME/.var/app/com.brave.Browser/data/ublock-origin"
 
 cat > "$EXT_DIR/manifest.json" <<'EOF'
@@ -130,22 +105,8 @@ for session in "Sessions" "Current Session" "Current Tabs" "Last Session" "Last 
   rm -rf "$PROFILE_DIR/Default/$session"
 done
 
-# youtube.com/tv only renders its TV UI (instead of redirecting to youtube.com)
-# for a UA it recognizes as a real TV/console app, so some spoofed UA is required
-# no matter what. This one used to claim an old Samsung Tizen smart TV, a real,
-# well-documented device class that itself can't decode 60fps VP9 above 720p in
-# hardware. YouTube evidently applies that same 720p cap to any client claiming
-# that UA regardless of what this machine can actually decode, which is what was
-# capping every 60fps video (very common for anything already at 4K nowadays)
-# regardless of the screen/DPR spoof or forced quality calls. Swapped to a PS4
-# Cobalt UA instead (same technique DeckTube uses for this exact use case: a
-# controller-driven youtube.com/tv kiosk with SponsorBlock), a real device class
-# with proper VP9 hardware decode, confirmed live to unlock full 4K60.
-# GPU rasterization/zero-copy plus explicit VA-API hardware video decode, so
-# the interface's animations stay smooth and playback actually uses this
-# machine's AMD hardware decoder (confirmed present via vainfo) instead of
-# falling back to software decode. --ignore-gpu-blocklist because Chromium
-# sometimes still treats VA-API as experimental on Mesa/radeonsi.
+# PS4 user agent makes YouTube serve its 4K TV interface so keep it stable to avoid account throttling
+# GPU and VA-API flags give a smooth interface and hardware video decode on AMD
 flatpak run com.brave.Browser \
   --ozone-platform=x11 \
   --kiosk \
@@ -164,10 +125,7 @@ flatpak run com.brave.Browser \
   "https://www.youtube.com/tv" &
 BROWSER_PID=$!
 
-# The compositor doesn't always hand keyboard focus to a newly-mapped kiosk window
-# automatically (Big Picture can keep it), which silently breaks Steam Input's
-# keyboard emulation even though the window renders fine on top. Force focus onto
-# it once it appears, and keep reasserting in case focus gets stolen back.
+# Moves keyboard focus to the kiosk window once it appears since Big Picture can keep it
 (
   for i in $(seq 1 30); do
     WIN=$(wmctrl -l 2>/dev/null | grep -i "brave" | head -1 | awk '{print $1}')
