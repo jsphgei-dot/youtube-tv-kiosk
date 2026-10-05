@@ -84,15 +84,30 @@
   var QUALITY_ORDER = ["highres", "hd2160", "hd1440", "hd1080", "hd720", "large", "medium", "small", "tiny"];
 
   // Per-video quality caps tried in order when playback errors or stalls
+  // Each video's working cap is saved so rewatches start at that quality
   var QUALITY_FALLBACKS = ["hd1080", "hd720"];
+  var QUALITY_CAPS_KEY = "ytkiosk-quality-caps";
+  var QUALITY_CAPS_MAX = 200;
   var STALL_MS = 10000;
-  var qualityCapVideoId = null;
-  var qualityCapStep = -1;
+  var qualityCaps = loadQualityCaps();
   var lastProgressTime = null;
   var lastProgressAt = 0;
 
+  function loadQualityCaps() {
+    try { return JSON.parse(localStorage.getItem(QUALITY_CAPS_KEY) || "{}"); } catch (e) { return {}; }
+  }
+
+  // Saves the cap as the newest entry and drops the oldest past QUALITY_CAPS_MAX
+  function saveQualityCap(videoId, step) {
+    delete qualityCaps[videoId];
+    qualityCaps[videoId] = step;
+    var ids = Object.keys(qualityCaps);
+    for (var i = 0; i < ids.length - QUALITY_CAPS_MAX; i++) delete qualityCaps[ids[i]];
+    try { localStorage.setItem(QUALITY_CAPS_KEY, JSON.stringify(qualityCaps)); } catch (e) {}
+  }
+
   function qualityCap(player) {
-    return videoIdOf(player) === qualityCapVideoId ? QUALITY_FALLBACKS[qualityCapStep] : undefined;
+    return QUALITY_FALLBACKS[qualityCaps[videoIdOf(player)]];
   }
 
   function forceHighestQuality(player) {
@@ -115,13 +130,10 @@
   function stepDownQuality(player, reason) {
     var videoId = videoIdOf(player);
     if (!videoId || adActive) return;
-    if (videoId !== qualityCapVideoId) {
-      qualityCapVideoId = videoId;
-      qualityCapStep = -1;
-    }
-    if (qualityCapStep >= QUALITY_FALLBACKS.length - 1) return;
-    qualityCapStep++;
-    var quality = QUALITY_FALLBACKS[qualityCapStep];
+    var step = videoId in qualityCaps ? qualityCaps[videoId] + 1 : 0;
+    if (step >= QUALITY_FALLBACKS.length) return;
+    saveQualityCap(videoId, step);
+    var quality = QUALITY_FALLBACKS[step];
     var resumeAt = playerTime(player) || 0;
     adLog({ type: "quality-fallback", videoId: videoId, quality: quality, reason: reason, position: resumeAt });
     forceHighestQuality(player);
@@ -216,6 +228,7 @@
   // actually fire on this surface. Deliberately no remote debugging port for
   // that: it risks getting this kiosk refused by the streaming side.
   var AD_LOG_KEY = "ytkiosk-adlog";
+  var AD_LOG_MAX = 150;
   var AD_TEXT = /^(skip( ads?)?|ad(\s*[\u00b7:.]?\s*\d+(\s*of\s*\d+)?)?|sponsored)$/i;
   var SKIP_TEXT = /^skip( ads?)?$/i;
   var adActive = false;
@@ -237,7 +250,7 @@
       entry.at = new Date().toISOString();
       var log = JSON.parse(localStorage.getItem(AD_LOG_KEY) || "[]");
       log.push(entry);
-      localStorage.setItem(AD_LOG_KEY, JSON.stringify(log.slice(-40)));
+      localStorage.setItem(AD_LOG_KEY, JSON.stringify(log.slice(-AD_LOG_MAX)));
     } catch (e) {}
   }
 

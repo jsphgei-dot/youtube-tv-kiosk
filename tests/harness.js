@@ -42,7 +42,7 @@ class FakeElement {
 
 function createKiosk(options = {}) {
   const clock = { now: 0, timers: [] };
-  const store = {};
+  const store = { ...(options.store || {}) };
   const windowListeners = {};
   const pads = [];
 

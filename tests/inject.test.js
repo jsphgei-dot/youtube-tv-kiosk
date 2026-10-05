@@ -187,3 +187,42 @@ test("sponsorblock looks up a hash prefix and skips only the matching video's se
   k.advance(1500);
   assert.deepEqual(k.state.seeks, [20]);
 });
+
+test("a video that needed a fallback starts at that quality on the next launch", () => {
+  const first = createKiosk();
+  first.advance(1500);
+  first.video.emit("error");
+  first.video.emit("error");
+  const second = createKiosk({ store: first.store });
+  second.advance(1500);
+  assert.equal(second.state.qualities.at(-1), "hd720");
+  second.video.emit("error");
+  assert.equal(second.state.loads.length, 0, "already at the lowest fallback");
+  const other = createKiosk({ store: first.store });
+  other.state.videoId = "vid2";
+  other.advance(1500);
+  assert.equal(other.state.qualities.at(-1), "hd2160", "other videos are unaffected");
+});
+
+test("saved quality caps are trimmed to the newest 200 videos", () => {
+  const caps = {};
+  for (let i = 0; i < 200; i++) caps[`old${String(i).padStart(8, "0")}`] = 0;
+  const k = createKiosk({ store: { "ytkiosk-quality-caps": JSON.stringify(caps) } });
+  k.advance(1500);
+  k.video.emit("error");
+  const saved = JSON.parse(k.store["ytkiosk-quality-caps"]);
+  const ids = Object.keys(saved);
+  assert.equal(ids.length, 200);
+  assert.equal(ids.at(-1), "vid1");
+  assert.ok(!("old00000000" in saved), "oldest entry dropped");
+});
+
+test("the extension log keeps the newest 150 entries", () => {
+  const old = Array.from({ length: 200 }, (_, i) => ({ type: "old", i }));
+  const k = createKiosk({ store: { "ytkiosk-adlog": JSON.stringify(old) } });
+  k.advance(1500);
+  const log = k.log();
+  assert.equal(log.length, 150);
+  assert.ok(log.some((e) => e.type === "probe"), "new entries kept");
+  assert.equal(log[0].i, 200 - (150 - log.filter((e) => e.type !== "old").length), "oldest entries dropped");
+});
