@@ -43,7 +43,7 @@ rm -f "$PROFILE_DIR/SingletonLock" "$PROFILE_DIR/SingletonSocket" "$PROFILE_DIR/
 # youtube.com/tv surface this kiosk uses. It has to live under Brave's own
 # flatpak data dir since the sandbox can't see arbitrary paths on the host.
 #
-# The screen/DPR spoof below turned out not to be the real fix for anything;
+# The screen/DPR spoof in inject.js turned out not to be the real fix for anything;
 # the actual quality ceiling was tied to the spoofed user-agent below (see its
 # comment). Left in place since it's harmless and may still affect the app's
 # own "auto" quality heuristic before this extension's own force-quality call

@@ -1,5 +1,5 @@
 <#
-Kiosk-mode YouTube TV interface for a Windows HTPC, launched from Steam Big
+Kiosk-mode YouTube TV interface for a Windows PC, launched from Steam Big
 Picture. Windows port of the Linux youtube-tv-kiosk.sh.
 
 Differences from the Linux version, and why:

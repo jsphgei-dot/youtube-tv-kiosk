@@ -1,10 +1,12 @@
 # YouTube TV Kiosk
 
-A controller friendly YouTube TV (`youtube.com/tv`) kiosk for a living room HTPC, launched from Steam Big Picture. It runs Brave in kiosk mode with a small generated extension that:
+A controller friendly YouTube TV (`youtube.com/tv`) kiosk for a living room PC or laptop, launched from Steam Big Picture. It runs Brave in kiosk mode with a small extension (built from `shared/inject.js` on every launch) that:
 
-* forces the highest available playback quality
-* skips sponsor segments using SponsorBlock
-* skips ads that uBlock Origin can't strip on the TV interface (stitched ads), logging what it detects to the page's localStorage under `ytkiosk-adlog`
+* forces the highest available playback quality, dropping a video to 1080p and then 720p if it errors or stalls, and remembering that per video
+* blocks AV1 so 4K plays as VP9 on GPUs without AV1 decode
+* skips sponsor segments using SponsorBlock (looked up by hash prefix, so the full video ID is never sent)
+* mutes and skips ads that uBlock Origin can't strip on the TV interface (stitched ads), then rewinds any overshoot to where the video left off
+* logs ads, codecs, playback errors and quality fallbacks to the page's localStorage under `ytkiosk-adlog`
 * hides the Shorts shelf, dismisses "Are you still watching?", and hides an idle mouse cursor
 
 Both versions identify as a PS4 (Cobalt) client. That is what makes `youtube.com/tv` serve its TV interface with full 4K60 playback.
@@ -20,7 +22,7 @@ Each release has a separate zip for each platform. Each zip is ready to use and 
 
 ## Linux setup
 
-Requires the Brave flatpak (`com.brave.Browser`), the AntiMicroX flatpak (`io.github.antimicrox.antimicrox`) and `wmctrl`.
+Requires the Brave flatpak (`com.brave.Browser`) and the AntiMicroX flatpak (`io.github.antimicrox.antimicrox`). `wmctrl` is optional: when installed, it moves keyboard focus to the kiosk window on launch.
 
 1. Copy `youtube-tv-kiosk.sh` and `inject.js` to `~/.local/bin/`, and make the script executable. The script reads `inject.js` from its own folder on every launch.
 2. Copy `youtube-tv.gamecontroller.amgp` to your home folder.
@@ -55,6 +57,6 @@ Run `npm install` once after cloning. It installs a Husky pre-commit hook that b
 
 ## Notes
 
-* **AV1:** the extension reports AV1 as unsupported, because the original HTPC's GPU (AMD Renoir) has no AV1 hardware decode. On a GPU that has it, that block in the extension can be removed.
+* **AV1:** the extension reports AV1 as unsupported, because the original laptop's GPU (AMD Renoir) has no AV1 hardware decode. On a GPU that has it, that block in the extension can be removed.
 * **Keep the user agent stable.** Switching the spoofed TV identity back and forth on one Google account can get TV playback throttled account wide.
 * **Terms and licenses:** this is a personal project. Ad blocking and user agent spoofing may conflict with YouTube's Terms of Service, so use it at your own discretion. uBlock Origin is GPLv3 licensed and ships with its own `LICENSE.txt`. SponsorBlock data comes from the public SponsorBlock API.
