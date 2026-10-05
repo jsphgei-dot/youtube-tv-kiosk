@@ -340,7 +340,8 @@
   }
 
   // lagMs is how long the ad may have played before this call noticed it
-  function handleAds(player, lagMs) {
+  // leaves is an optional textLeaves result to reuse instead of walking the page again
+  function handleAds(player, lagMs, leaves) {
     var video = videoOf(player);
     if (!video) return;
     probePlayer(player);
@@ -352,7 +353,7 @@
     // tile on the home screen can't trip this.
     var skipButton = null;
     if (!video.paused) {
-      var adTexts = findLeavesByText(AD_TEXT);
+      var adTexts = findLeavesByText(AD_TEXT, leaves);
       if (adTexts.length) signals.push("text:" + adTexts[0].textContent.trim().slice(0, 20));
       for (var i = 0; i < adTexts.length; i++) {
         if (SKIP_TEXT.test(adTexts[i].textContent.trim())) {
@@ -419,26 +420,30 @@
   // are minified/hashed per build (e.g. "drtGKc rwARHc uoh6N"), not stable
   // names, so matching by visible text is more durable than guessing a
   // selector that'll break on the next YouTube deploy.
-  function findLeavesByText(pattern) {
+  function textLeaves() {
     var all = document.querySelectorAll("*");
-    var matches = [];
+    var leaves = [];
     for (var i = 0; i < all.length; i++) {
       var el = all[i];
-      if (el.children.length === 0 && el.textContent && pattern.test(el.textContent.trim())) {
-        matches.push(el);
-      }
+      var text = el.children.length === 0 && el.textContent && el.textContent.trim();
+      if (text) leaves.push({ el: el, text: text });
     }
-    return matches;
+    return leaves;
   }
-  function findLeafByText(pattern) {
-    return findLeavesByText(pattern)[0] || null;
+  function findLeavesByText(pattern, leaves) {
+    return (leaves || textLeaves())
+      .filter(function (leaf) { return pattern.test(leaf.text); })
+      .map(function (leaf) { return leaf.el; });
+  }
+  function findLeafByText(pattern, leaves) {
+    return findLeavesByText(pattern, leaves)[0] || null;
   }
 
   // Hides the Shorts shelf on the TV home feed: the sidebar nav also has a
   // "Shorts" label, so this checks every match for a shelf-shaped ancestor
   // (not just the first) rather than stopping at the nav entry.
-  function hideShortsShelf() {
-    var headings = findLeavesByText(/^shorts$/i);
+  function hideShortsShelf(leaves) {
+    var headings = findLeavesByText(/^shorts$/i, leaves);
     for (var h = 0; h < headings.length; h++) {
       var el = headings[h];
       for (var i = 0; i < 8 && el; i++) {
@@ -463,8 +468,8 @@
     }
     return null;
   }
-  function dismissStillWatchingPrompt() {
-    var heading = findLeafByText(/are you still watching/i);
+  function dismissStillWatchingPrompt(leaves) {
+    var heading = findLeafByText(/are you still watching/i, leaves);
     if (!heading) {
       dismissedStillWatching = false;
       return;
@@ -514,8 +519,6 @@
   // youtube.com/tv is a single-page app, videos change without a full
   // navigation, so keep re-asserting rather than running this once.
   setInterval(function () {
-    hideShortsShelf();
-    dismissStillWatchingPrompt();
     var player = findMoviePlayer();
     if (!player) return;
     forceHighestQuality(player);
@@ -525,10 +528,13 @@
     if (video) checkStall(player, video);
   }, 1500);
 
-  // Ads get their own faster loop so they're caught within a second.
+  // Page text checks share one walk of the page per second
   setInterval(function () {
+    var leaves = textLeaves();
+    hideShortsShelf(leaves);
+    dismissStillWatchingPrompt(leaves);
     var player = findMoviePlayer();
-    if (player) handleAds(player, AD_TICK_MS);
+    if (player) handleAds(player, AD_TICK_MS, leaves);
   }, AD_TICK_MS);
 
   // Exit combo: hold L3 + R3 (both sticks pressed in) on the controller for a second,

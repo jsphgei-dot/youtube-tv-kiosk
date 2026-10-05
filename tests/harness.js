@@ -77,11 +77,16 @@ function createKiosk(options = {}) {
   });
 
   const documentElement = new FakeElement("HTML");
+  const elements = [];
+  const walks = { count: 0 };
   const document = {
     title: "",
     documentElement,
     createElement: (tag) => new FakeElement(tag.toUpperCase()),
-    querySelectorAll: () => [player],
+    querySelectorAll: () => {
+      walks.count++;
+      return [player, ...elements];
+    },
     querySelector: () => video,
   };
 
@@ -180,7 +185,21 @@ function createKiosk(options = {}) {
     return type ? entries.filter((e) => e.type === type) : entries;
   }
 
-  return { sandbox, state, video, player, document, store, advance, key, setPad, exitDialogOpen, log, clock };
+  // Adds a text leaf under a chain of ancestors given outermost first
+  function addText(text, ancestorTags = []) {
+    let parent = null;
+    for (const tag of ancestorTags) {
+      const el = new FakeElement(tag);
+      if (parent) parent.appendChild(el);
+      parent = el;
+    }
+    const leaf = new FakeElement("SPAN", { textContent: text });
+    if (parent) parent.appendChild(leaf);
+    elements.push(leaf);
+    return leaf;
+  }
+
+  return { sandbox, state, video, player, document, store, advance, key, setPad, exitDialogOpen, log, clock, addText, walks, FakeElement };
 }
 
-module.exports = { createKiosk, INJECT_PATH };
+module.exports = { createKiosk, INJECT_PATH, FakeElement };

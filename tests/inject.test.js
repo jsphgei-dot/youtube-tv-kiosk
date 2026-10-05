@@ -140,3 +140,31 @@ test("a stalled video steps down but a paused one does not", () => {
   assert.equal(k.state.loads.length, 1);
   assert.equal(k.log("quality-fallback")[0].reason, "stall");
 });
+
+test("the shorts shelf is hidden but the shorts nav entry is not", () => {
+  const k = createKiosk();
+  const shelfLeaf = k.addText("Shorts", ["YTLR-SHELF-RENDERER", "DIV"]);
+  const navLeaf = k.addText("Shorts", ["YTLR-NAV-ITEM"]);
+  k.advance(1000);
+  assert.equal(shelfLeaf.parentElement.parentElement.style.display, "none");
+  assert.notEqual(navLeaf.parentElement.style.display, "none");
+});
+
+test("the are you still watching prompt is dismissed once", () => {
+  const k = createKiosk();
+  const leaf = k.addText("Are you still watching?", ["YTLR-DIALOG"]);
+  const dialog = leaf.parentElement;
+  let clicks = 0;
+  const button = new k.FakeElement("YTLR-BUTTON", { click: () => clicks++ });
+  dialog.querySelector = (selector) => (selector === "[focused]" ? button : null);
+  k.advance(3000);
+  assert.equal(clicks, 1);
+});
+
+test("page text checks walk the page at most once per second", () => {
+  const k = createKiosk();
+  k.advance(1000);
+  const before = k.walks.count;
+  k.advance(10000);
+  assert.ok(k.walks.count - before <= 10, `walked ${k.walks.count - before} times in 10s`);
+});
