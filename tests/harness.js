@@ -57,7 +57,7 @@ function createKiosk(options = {}) {
     },
   });
 
-  const state = { time: 0, videoId: "vid1", debugInfo: "SSAP, CONTENT", seeks: [], qualities: [], loads: [] };
+  const state = { time: 0, videoId: "vid1", debugInfo: "SSAP, CONTENT", seeks: [], qualities: [], loads: [], fetches: [], fetchResponse: null };
   const player = new FakeElement("DIV", {
     isConnected: true,
     children: [video],
@@ -121,7 +121,11 @@ function createKiosk(options = {}) {
     Element,
     MediaSource: { isTypeSupported: () => true },
     localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => (store[k] = String(v)) },
-    fetch: () => new Promise(() => {}),
+    fetch: (url) => {
+      state.fetches.push(url);
+      if (state.fetchResponse === null) return new Promise(() => {});
+      return Promise.resolve({ ok: true, json: () => Promise.resolve(state.fetchResponse) });
+    },
     crypto: require("crypto").webcrypto,
     TextEncoder,
     Date: FakeDate,

@@ -168,3 +168,22 @@ test("page text checks walk the page at most once per second", () => {
   k.advance(10000);
   assert.ok(k.walks.count - before <= 10, `walked ${k.walks.count - before} times in 10s`);
 });
+
+test("sponsorblock looks up a hash prefix and skips only the matching video's segments", async () => {
+  const k = createKiosk();
+  const videoId = "dQw4w9WgXcQ";
+  const prefix = require("crypto").createHash("sha256").update(videoId).digest("hex").slice(0, 4);
+  k.state.videoId = videoId;
+  k.state.fetchResponse = [
+    { videoID: "otherVideo1", segments: [{ segment: [0, 100], category: "sponsor" }] },
+    { videoID: videoId, segments: [{ segment: [5, 20], category: "sponsor" }] },
+  ];
+  k.advance(1500);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(k.state.fetches.length, 1);
+  assert.ok(k.state.fetches[0].startsWith(`https://sponsor.ajay.app/api/skipSegments/${prefix}?`), k.state.fetches[0]);
+  assert.ok(!k.state.fetches[0].includes(videoId), "the full video id must not be sent");
+  k.state.time = 6;
+  k.advance(1500);
+  assert.deepEqual(k.state.seeks, [20]);
+});

@@ -157,33 +157,33 @@
     adLog({ type: "codec", videoId: videoId, codecs: stats.codecs, resolution: stats.resolution });
   }
 
-  // SponsorBlock: fetch skip segments for the current video from the public API
-  // and jump past them once playback reaches them. This queries by raw video ID
-  // (no privacy-preserving hash-prefix lookup), which is fine for a personal
-  // kiosk but worth knowing if this script is ever shared or reused elsewhere.
+  // SponsorBlock skips sponsor segments using a SHA-256 hash prefix lookup
+  // so the server only learns the first four hex digits of the video ID hash
   var SPONSORBLOCK_CATEGORIES = ["sponsor"];
+  var SPONSORBLOCK_PREFIX_LENGTH = 4;
   var sponsorSegments = [];
   var sponsorVideoId = null;
 
   function fetchSponsorSegments(videoId) {
-    var url = "https://sponsor.ajay.app/api/skipSegments?videoID=" + encodeURIComponent(videoId) +
-      "&categories=" + encodeURIComponent(JSON.stringify(SPONSORBLOCK_CATEGORIES));
-    fetch(url)
-      .then(function (res) { return res.ok ? res.json() : []; })
-      .then(function (data) {
-        sponsorSegments = (data || []).map(function (entry) { return entry.segment; });
+    crypto.subtle.digest("SHA-256", new TextEncoder().encode(videoId))
+      .then(function (hash) {
+        var hex = Array.prototype.map.call(new Uint8Array(hash), function (b) {
+          return ("0" + b.toString(16)).slice(-2);
+        }).join("");
+        return fetch("https://sponsor.ajay.app/api/skipSegments/" + hex.slice(0, SPONSORBLOCK_PREFIX_LENGTH) +
+          "?categories=" + encodeURIComponent(JSON.stringify(SPONSORBLOCK_CATEGORIES)));
       })
-      .catch(function () { sponsorSegments = []; });
+      .then(function (res) { return res.ok ? res.json() : []; })
+      .then(function (videos) {
+        if (videoId !== sponsorVideoId) return;
+        var match = (videos || []).filter(function (v) { return v.videoID === videoId; })[0];
+        sponsorSegments = match ? match.segments.map(function (entry) { return entry.segment; }) : [];
+      })
+      .catch(function () { if (videoId === sponsorVideoId) sponsorSegments = []; });
   }
 
   function skipSponsorSegments(player) {
-    var data;
-    try {
-      data = player.getVideoData();
-    } catch (e) {
-      return;
-    }
-    var videoId = data && data.video_id;
+    var videoId = videoIdOf(player);
     if (!videoId) return;
 
     if (videoId !== sponsorVideoId) {
