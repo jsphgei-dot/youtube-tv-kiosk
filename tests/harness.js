@@ -1,0 +1,186 @@
+// Runs shared/inject.js in a fake browser with a controllable clock, player, video and gamepads
+const fs = require("fs");
+const path = require("path");
+const vm = require("vm");
+
+const INJECT_PATH = path.join(__dirname, "..", "shared", "inject.js");
+
+class FakeElement {
+  constructor(tagName, props = {}) {
+    this.tagName = tagName;
+    this.style = {};
+    this.children = [];
+    this.textContent = "";
+    this.listeners = {};
+    this.removed = false;
+    Object.assign(this, props);
+  }
+  get firstChild() {
+    return this.children[0];
+  }
+  appendChild(child) {
+    this.children.push(child);
+    child.parentElement = this;
+    return child;
+  }
+  remove() {
+    this.removed = true;
+  }
+  addEventListener(type, fn) {
+    (this.listeners[type] = this.listeners[type] || []).push(fn);
+  }
+  emit(type) {
+    (this.listeners[type] || []).forEach((fn) => fn());
+  }
+  querySelector() {
+    return null;
+  }
+  querySelectorAll() {
+    return [];
+  }
+}
+
+function createKiosk(options = {}) {
+  const clock = { now: 0, timers: [] };
+  const store = {};
+  const windowListeners = {};
+  const pads = [];
+
+  const video = new FakeElement("VIDEO", { paused: false, ended: false, playbackRate: 1, currentTime: 0, error: null });
+  let muted = false;
+  Object.defineProperty(video, "muted", {
+    get: () => muted,
+    set: (value) => {
+      const changed = value !== muted;
+      muted = value;
+      if (changed) video.emit("volumechange");
+    },
+  });
+
+  const state = { time: 0, videoId: "vid1", debugInfo: "SSAP, CONTENT", seeks: [], qualities: [], loads: [] };
+  const player = new FakeElement("DIV", {
+    isConnected: true,
+    children: [video],
+    getAvailableQualityLevels: () => options.qualityLevels || ["hd2160", "hd1440", "hd1080", "hd720", "large"],
+    getVideoData: () => ({ video_id: state.videoId }),
+    getStatsForNerds: () => ({ debug_info: state.debugInfo, codecs: "vp09.00.51.08 (313)", resolution: "3840x2160" }),
+    getCurrentTime: () => state.time,
+    getProgressState: () => ({ duration: 600 }),
+    seekTo: (t) => {
+      state.seeks.push(t);
+      state.time = t;
+    },
+    setPlaybackQuality: (q) => state.qualities.push(q),
+    setPlaybackQualityRange: () => {},
+    loadVideoById: (id, t, q) => state.loads.push([id, t, q]),
+    querySelector: () => video,
+  });
+
+  const documentElement = new FakeElement("HTML");
+  const document = {
+    title: "",
+    documentElement,
+    createElement: (tag) => new FakeElement(tag.toUpperCase()),
+    querySelectorAll: () => [player],
+    querySelector: () => video,
+  };
+
+  class Navigator {}
+  Navigator.prototype.getGamepads = () => pads;
+  class MediaCapabilities {}
+  MediaCapabilities.prototype.decodingInfo = () => Promise.resolve({ supported: true, smooth: true, powerEfficient: true });
+  class HTMLMediaElement {}
+  HTMLMediaElement.prototype.canPlayType = () => "probably";
+  class Element {}
+  Element.prototype.attachShadow = function () {};
+
+  const RealDate = Date;
+  class FakeDate extends RealDate {
+    static now() {
+      return clock.now;
+    }
+  }
+
+  const window = {
+    addEventListener: (type, fn) => (windowListeners[type] = windowListeners[type] || []).push(fn),
+  };
+  window.top = window;
+
+  const sandbox = {
+    window,
+    document,
+    navigator: new Navigator(),
+    Navigator,
+    MediaCapabilities,
+    HTMLMediaElement,
+    Element,
+    MediaSource: { isTypeSupported: () => true },
+    localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => (store[k] = String(v)) },
+    fetch: () => new Promise(() => {}),
+    crypto: require("crypto").webcrypto,
+    TextEncoder,
+    Date: FakeDate,
+    JSON,
+    Math,
+    Object,
+    Array,
+    String,
+    Promise,
+    Uint8Array,
+    setInterval: (fn, ms) => {
+      clock.timers.push({ fn, ms, next: clock.now + ms });
+      return clock.timers.length;
+    },
+    clearInterval: () => {},
+    setTimeout: () => {},
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(INJECT_PATH, "utf8"), sandbox);
+
+  function advance(ms) {
+    const end = clock.now + ms;
+    for (;;) {
+      const next = clock.timers.reduce((a, t) => (t.next < a.next ? t : a), { next: Infinity });
+      if (next.next > end) break;
+      clock.now = next.next;
+      next.next += next.ms;
+      next.fn();
+    }
+    clock.now = end;
+  }
+
+  function key(type, keyName, extra = {}) {
+    const event = {
+      type,
+      key: keyName,
+      repeat: false,
+      prevented: false,
+      preventDefault() {
+        this.prevented = true;
+      },
+      stopImmediatePropagation() {},
+      ...extra,
+    };
+    (windowListeners[type] || []).forEach((fn) => fn(event));
+    return event;
+  }
+
+  function setPad(mapping, pressedButtons) {
+    const buttons = Array.from({ length: 17 }, (_, i) => ({ pressed: pressedButtons.includes(i) }));
+    pads.length = 0;
+    pads.push({ mapping, buttons });
+  }
+
+  function exitDialogOpen() {
+    return documentElement.children.some((el) => !el.removed);
+  }
+
+  function log(type) {
+    const entries = JSON.parse(store["ytkiosk-adlog"] || "[]");
+    return type ? entries.filter((e) => e.type === type) : entries;
+  }
+
+  return { sandbox, state, video, player, document, store, advance, key, setPad, exitDialogOpen, log, clock };
+}
+
+module.exports = { createKiosk, INJECT_PATH };

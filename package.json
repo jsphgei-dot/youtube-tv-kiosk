@@ -1,0 +1,12 @@
+{
+  "name": "youtube-tv-kiosk",
+  "private": true,
+  "description": "Dev tooling only. Not shipped in the release zips.",
+  "scripts": {
+    "test": "node --test \"tests/*.test.js\"",
+    "prepare": "husky"
+  },
+  "devDependencies": {
+    "husky": "^9.1.7"
+  }
+}

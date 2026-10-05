@@ -49,6 +49,10 @@ Works the same on Linux and Windows. Open the exit menu with the keyboard (hold 
 
 When the controller's A and B buttons send Enter and Escape (as with the bundled AntiMicroX profile), holding **A + B** sends the keyboard chord too. The L3 + R3 combo is read directly from the gamepad, so it works whenever Brave can see the controller itself, as with Steam Input set to "Forced Off" (the AntiMicroX setup, required on Linux).
 
+## Development
+
+Run `npm install` once after cloning. It installs a Husky pre-commit hook that blocks `.env` files and runs `npm test`: syntax checks for every launcher and generated extension file, plus simulation tests of the page script (exit menu, AV1 block, ad muting and rewind, quality fallback) in a fake browser. The PowerShell and shellcheck checks run only when `pwsh` or `shellcheck` is installed. None of this ships in the release zips.
+
 ## Notes
 
 * **AV1:** the extension reports AV1 as unsupported, because the original HTPC's GPU (AMD Renoir) has no AV1 hardware decode. On a GPU that has it, that block in the extension can be removed.

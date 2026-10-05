@@ -1,0 +1,142 @@
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { createKiosk } = require("./harness");
+
+const AV1 = 'video/mp4; codecs="av01.0.12M.08"';
+const VP9 = 'video/webm; codecs="vp09.00.51.08"';
+
+test("av1 is reported unsupported by every codec check", async () => {
+  const k = createKiosk();
+  const s = k.sandbox;
+  assert.equal(s.HTMLMediaElement.prototype.canPlayType.call({}, AV1), "");
+  assert.equal(s.HTMLMediaElement.prototype.canPlayType.call({}, VP9), "probably");
+  assert.equal(s.MediaSource.isTypeSupported(AV1), false);
+  assert.equal(s.MediaSource.isTypeSupported(VP9), true);
+  const av1 = await s.MediaCapabilities.prototype.decodingInfo.call({}, { video: { contentType: AV1 } });
+  const vp9 = await s.MediaCapabilities.prototype.decodingInfo.call({}, { video: { contentType: VP9 } });
+  assert.equal(av1.supported, false);
+  assert.equal(vp9.supported, true);
+});
+
+test("escape plus enter opens the exit menu but escape alone does not", () => {
+  const k = createKiosk();
+  k.key("keydown", "Escape");
+  assert.equal(k.exitDialogOpen(), false);
+  k.key("keydown", "Enter");
+  assert.equal(k.exitDialogOpen(), true);
+});
+
+test("held enter repeat does not dismiss the exit menu", () => {
+  const k = createKiosk();
+  k.key("keydown", "Escape");
+  k.key("keydown", "Enter");
+  k.key("keydown", "Enter", { repeat: true });
+  assert.equal(k.exitDialogOpen(), true);
+});
+
+test("choosing exit writes the exit token into the page title", () => {
+  const k = createKiosk();
+  k.key("keydown", "Escape");
+  k.key("keydown", "Enter");
+  k.key("keyup", "Escape");
+  k.key("keyup", "Enter");
+  k.key("keydown", "ArrowRight");
+  k.key("keydown", "Enter");
+  assert.equal(k.document.title, "__YTKIOSK_EXIT_TOKEN__");
+});
+
+test("cancel is the default choice in the exit menu", () => {
+  const k = createKiosk();
+  k.key("keydown", "Escape");
+  k.key("keydown", "Enter");
+  k.key("keyup", "Enter");
+  k.key("keydown", "Enter");
+  assert.equal(k.exitDialogOpen(), false);
+  assert.notEqual(k.document.title, "__YTKIOSK_EXIT_TOKEN__");
+});
+
+for (const [mapping, l3, r3] of [
+  ["standard", 10, 11],
+  ["", 9, 10],
+]) {
+  test(`holding l3 plus r3 opens the exit menu with ${mapping || "raw"} mapping`, () => {
+    const k = createKiosk();
+    k.setPad(mapping, [l3, r3]);
+    k.advance(500);
+    assert.equal(k.exitDialogOpen(), false, "should need a full second hold");
+    k.advance(700);
+    assert.equal(k.exitDialogOpen(), true);
+  });
+}
+
+test("a quick l3 plus r3 tap does not open the exit menu", () => {
+  const k = createKiosk();
+  k.setPad("standard", [10, 11]);
+  k.advance(400);
+  k.setPad("standard", []);
+  k.advance(2000);
+  assert.equal(k.exitDialogOpen(), false);
+});
+
+test("stitched ads are muted and overskip rewinds to the pre-ad position", () => {
+  const k = createKiosk();
+  k.advance(1500);
+  for (let i = 0; i < 40; i++) {
+    k.state.time += 0.25;
+    k.advance(250);
+    k.video.emit("timeupdate");
+  }
+  k.state.debugInfo = "SSAP, AD";
+  k.video.emit("timeupdate");
+  assert.equal(k.video.muted, true);
+  k.video.muted = false;
+  assert.equal(k.video.muted, true, "player unmute during ad is undone");
+  k.advance(1000);
+  k.state.debugInfo = "SSAP, CONTENT";
+  k.state.time = 612;
+  k.advance(3000);
+  assert.equal(k.state.time, 10);
+  assert.equal(k.video.muted, false);
+  assert.equal(k.video.playbackRate, 1);
+  assert.equal(k.log("ad-end").length, 1);
+});
+
+test("back to back ads stay muted through the gap between them", () => {
+  const k = createKiosk();
+  k.advance(1500);
+  k.state.debugInfo = "SSAP, AD";
+  k.video.emit("timeupdate");
+  k.state.debugInfo = "SSAP, CONTENT";
+  k.advance(1000);
+  assert.equal(k.video.muted, true, "one quiet tick is not the end of the break");
+  k.state.debugInfo = "SSAP, AD";
+  k.advance(1000);
+  assert.equal(k.video.muted, true);
+});
+
+test("playback errors step quality down to 1080p then 720p and then stop", () => {
+  const k = createKiosk();
+  k.advance(1500);
+  k.state.time = 42;
+  k.video.error = { code: 3, message: "decode" };
+  k.video.emit("error");
+  assert.deepEqual(k.state.loads[0], ["vid1", 42, "hd1080"]);
+  k.video.emit("error");
+  assert.deepEqual(k.state.loads[1], ["vid1", 42, "hd720"]);
+  k.video.emit("error");
+  assert.equal(k.state.loads.length, 2);
+  k.advance(1500);
+  assert.equal(k.state.qualities.at(-1), "hd720");
+});
+
+test("a stalled video steps down but a paused one does not", () => {
+  const k = createKiosk();
+  k.advance(1500);
+  k.video.paused = true;
+  k.advance(30000);
+  assert.equal(k.state.loads.length, 0);
+  k.video.paused = false;
+  k.advance(12000);
+  assert.equal(k.state.loads.length, 1);
+  assert.equal(k.log("quality-fallback")[0].reason, "stall");
+});

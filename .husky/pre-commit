@@ -1,0 +1,5 @@
+if git diff --cached --name-only | grep -E '(^|/)\.env' >/dev/null; then
+  echo "pre-commit: refusing to commit .env files" >&2
+  exit 1
+fi
+npm test
