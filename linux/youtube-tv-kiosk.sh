@@ -184,18 +184,66 @@ cat > "$EXT_DIR/inject.js" <<'EOF'
 
   var QUALITY_ORDER = ["highres", "hd2160", "hd1440", "hd1080", "hd720", "large", "medium", "small", "tiny"];
 
+  // Per-video quality caps tried in order when playback errors or stalls
+  var QUALITY_FALLBACKS = ["hd1080", "hd720"];
+  var STALL_MS = 10000;
+  var qualityCapVideoId = null;
+  var qualityCapStep = -1;
+  var lastProgressTime = null;
+  var lastProgressAt = 0;
+
+  function qualityCap(player) {
+    return videoIdOf(player) === qualityCapVideoId ? QUALITY_FALLBACKS[qualityCapStep] : undefined;
+  }
+
   function forceHighestQuality(player) {
     if (typeof player.setPlaybackQuality !== "function") return;
     try {
       var available = typeof player.getAvailableQualityLevels === "function"
         ? player.getAvailableQualityLevels()
         : [];
-      var best = QUALITY_ORDER.filter(function (q) { return available.indexOf(q) !== -1; })[0] || "hd2160";
+      var cap = qualityCap(player);
+      var allowed = cap ? QUALITY_ORDER.slice(QUALITY_ORDER.indexOf(cap)) : QUALITY_ORDER;
+      var best = allowed.filter(function (q) { return available.indexOf(q) !== -1; })[0] || cap || "hd2160";
       if (typeof player.setPlaybackQualityRange === "function") {
         player.setPlaybackQualityRange(best, best);
       }
       player.setPlaybackQuality(best);
     } catch (e) {}
+  }
+
+  // Lowers this video's quality cap one step and reloads it at the same position
+  function stepDownQuality(player, reason) {
+    var videoId = videoIdOf(player);
+    if (!videoId || adActive) return;
+    if (videoId !== qualityCapVideoId) {
+      qualityCapVideoId = videoId;
+      qualityCapStep = -1;
+    }
+    if (qualityCapStep >= QUALITY_FALLBACKS.length - 1) return;
+    qualityCapStep++;
+    var quality = QUALITY_FALLBACKS[qualityCapStep];
+    var resumeAt = playerTime(player) || 0;
+    adLog({ type: "quality-fallback", videoId: videoId, quality: quality, reason: reason, position: resumeAt });
+    forceHighestQuality(player);
+    try {
+      if (typeof player.loadVideoById === "function") player.loadVideoById(videoId, resumeAt, quality);
+    } catch (e) {}
+  }
+
+  // Steps quality down when a playing video makes no progress for STALL_MS
+  function checkStall(player, video) {
+    if (adActive || video.paused || video.ended || video.currentTime !== lastProgressTime) {
+      lastProgressTime = video.currentTime;
+      lastProgressAt = Date.now();
+    } else if (Date.now() - lastProgressAt >= STALL_MS) {
+      lastProgressAt = Date.now();
+      stepDownQuality(player, "stall");
+    }
+  }
+
+  function videoOf(player) {
+    return (player.querySelector && player.querySelector("video")) || document.querySelector("video");
   }
 
   // Logs the codec and resolution the player picked once per video
@@ -352,6 +400,7 @@ cat > "$EXT_DIR/inject.js" <<'EOF'
       var error = video.error || {};
       var player = findMoviePlayer();
       adLog({ type: "video-error", code: error.code, message: error.message, videoId: player && videoIdOf(player) });
+      if (player) stepDownQuality(player, "error " + error.code);
     });
     video.addEventListener("volumechange", function () {
       if (adActive && !video.muted) video.muted = true;
@@ -393,7 +442,7 @@ cat > "$EXT_DIR/inject.js" <<'EOF'
 
   // lagMs is how long the ad may have played before this call noticed it
   function handleAds(player, lagMs) {
-    var video = (player.querySelector && player.querySelector("video")) || document.querySelector("video");
+    var video = videoOf(player);
     if (!video) return;
     probePlayer(player);
     watchVideo(video);
@@ -573,6 +622,8 @@ cat > "$EXT_DIR/inject.js" <<'EOF'
     forceHighestQuality(player);
     logPlaybackCodec(player);
     skipSponsorSegments(player);
+    var video = videoOf(player);
+    if (video) checkStall(player, video);
   }, 1500);
 
   // Ads get their own faster loop so they're caught within a second.
