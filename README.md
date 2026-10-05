@@ -31,6 +31,8 @@ The launcher source is in `launcher/` (rebuild with `build-launcher.cmd`). It is
 
 Hold **L3 + R3** for a second, or hold **Escape + Enter** (A + B with the AntiMicroX profile). Pick Exit in the popup. Cancel is the default.
 
+L3 + R3 is used because every controller layout has it. If the machine also runs a global L3 + R3 close helper (like the original HTPC's `l3r3-quit`), the helper closes the kiosk instantly instead, and this menu won't appear. That's intended: the menu keeps the same combo working on standalone installs.
+
 ## Settings
 
 Set these in the Steam launch options. On Linux use `NAME=value %command%` (for example `YTKIOSK_MAX_QUALITY=1080 %command%`). On Windows add `-Name value` (for example `-MaxQuality 1080`).
