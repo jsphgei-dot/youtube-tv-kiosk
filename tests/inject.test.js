@@ -332,3 +332,56 @@ test("an ad starting during the post-ad pause does not leave the video stuck mut
   assert.equal(k.log("ad-end").length, 2);
   assert.equal(k.video.muted, false);
 });
+
+test("a max quality setting caps playback and fallbacks step down from it", () => {
+  const k = createKiosk({ replace: { __YTKIOSK_MAX_QUALITY__: "1080" } });
+  k.advance(1500);
+  assert.equal(k.state.qualities.at(-1), "hd1080", "capped even though 4k is available");
+  k.video.emit("error");
+  assert.deepEqual(k.state.loads[0].slice(2), ["hd720"]);
+  k.video.emit("error");
+  assert.deepEqual(k.state.loads[1].slice(2), ["large"]);
+});
+
+test("without a max quality setting the best available quality is used", () => {
+  const k = createKiosk();
+  k.advance(1500);
+  assert.equal(k.state.qualities.at(-1), "hd2160");
+});
+
+test("repeated short rebuffering steps quality down", () => {
+  const k = createKiosk();
+  k.advance(1500);
+  for (let i = 0; i < 3; i++) {
+    playFrames(k, 15, 0);
+    k.video.emit("waiting");
+  }
+  assert.equal(k.state.loads.length, 1);
+  assert.equal(k.log("quality-fallback")[0].reason, "rebuffering");
+});
+
+test("buffering right after a seek or while paused is not counted as rebuffering", () => {
+  const k = createKiosk();
+  k.advance(1500);
+  for (let i = 0; i < 5; i++) {
+    playFrames(k, 5, 0);
+    k.video.emit("seeking");
+    k.video.emit("waiting");
+  }
+  k.video.paused = true;
+  for (let i = 0; i < 5; i++) {
+    k.advance(5000);
+    k.video.emit("waiting");
+  }
+  assert.equal(k.state.loads.length, 0);
+});
+
+test("a rebuffer limit of 0 turns rebuffering detection off", () => {
+  const k = createKiosk({ replace: { __YTKIOSK_REBUFFER_LIMIT__: "0" } });
+  k.advance(1500);
+  for (let i = 0; i < 6; i++) {
+    playFrames(k, 5, 0);
+    k.video.emit("waiting");
+  }
+  assert.equal(k.state.loads.length, 0);
+});

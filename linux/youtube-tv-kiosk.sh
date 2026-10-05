@@ -91,8 +91,25 @@ if ! [[ "$DROPPED_FRAME_PERCENT" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
   echo "Warning: YTKIOSK_DROPPED_FRAME_PERCENT must be a number, using 20." >&2
   DROPPED_FRAME_PERCENT=20
 fi
+# Rebuffers within a minute that trigger a quality fallback with 0 turning the check off
+REBUFFER_LIMIT="${YTKIOSK_REBUFFER_LIMIT:-3}"
+if ! [[ "$REBUFFER_LIMIT" =~ ^[0-9]+$ ]]; then
+  echo "Warning: YTKIOSK_REBUFFER_LIMIT must be a whole number, using 3." >&2
+  REBUFFER_LIMIT=3
+fi
+# Highest quality to request such as 1080 for slower connections and empty means the best available
+MAX_QUALITY="${YTKIOSK_MAX_QUALITY:-}"
+case "$MAX_QUALITY" in
+  ""|2160|1440|1080|720|480|360) ;;
+  *)
+    echo "Warning: YTKIOSK_MAX_QUALITY must be 2160, 1440, 1080, 720, 480 or 360, using the best available." >&2
+    MAX_QUALITY=""
+    ;;
+esac
 sed -e "s/__YTKIOSK_EXIT_TOKEN__/$EXIT_TOKEN/g" \
   -e "s/__YTKIOSK_DROPPED_FRAME_PERCENT__/$DROPPED_FRAME_PERCENT/g" \
+  -e "s/__YTKIOSK_MAX_QUALITY__/$MAX_QUALITY/g" \
+  -e "s/__YTKIOSK_REBUFFER_LIMIT__/$REBUFFER_LIMIT/g" \
   "$INJECT_SRC" > "$EXT_DIR/inject.js"
 
 if [ -f "$UBO_DIR/manifest.json" ]; then

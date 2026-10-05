@@ -14,7 +14,13 @@ param(
     [string]$AntiMicroXProfile,
 
     # Percent of frames dropped over 10 seconds that triggers a quality fallback and 0 turns the check off
-    [ValidateRange(0, 100)][double]$DroppedFramePercent = 20
+    [ValidateRange(0, 100)][double]$DroppedFramePercent = 20,
+
+    # Rebuffers within a minute that trigger a quality fallback and 0 turns the check off
+    [ValidateRange(0, 100)][int]$RebufferLimit = 3,
+
+    # Highest quality to request such as 1080 for slower connections and unset means the best available
+    [ValidateSet('2160', '1440', '1080', '720', '480', '360')][string]$MaxQuality
 )
 
 # Windows PowerShell 5.1 leaves $PSScriptRoot empty inside param() defaults, so
@@ -103,7 +109,7 @@ try {
     if (-not (Test-Path -LiteralPath $injectSource)) { $injectSource = Join-Path $PSScriptRoot '..\shared\inject.js' }
     $injectJs = [System.IO.File]::ReadAllText($injectSource)
     $droppedFrameSetting = $DroppedFramePercent.ToString([System.Globalization.CultureInfo]::InvariantCulture)
-    $injectJs = $injectJs.Replace('__YTKIOSK_EXIT_TOKEN__', $ExitToken).Replace('__YTKIOSK_DROPPED_FRAME_PERCENT__', $droppedFrameSetting)
+    $injectJs = $injectJs.Replace('__YTKIOSK_EXIT_TOKEN__', $ExitToken).Replace('__YTKIOSK_DROPPED_FRAME_PERCENT__', $droppedFrameSetting).Replace('__YTKIOSK_MAX_QUALITY__', "$MaxQuality").Replace('__YTKIOSK_REBUFFER_LIMIT__', "$RebufferLimit")
     Write-Utf8NoBom (Join-Path $ExtDir 'inject.js') $injectJs
 
     $extensions = $ExtDir

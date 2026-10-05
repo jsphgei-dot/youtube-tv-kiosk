@@ -39,9 +39,22 @@
 
   var QUALITY_ORDER = ["highres", "hd2160", "hd1440", "hd1080", "hd720", "large", "medium", "small", "tiny"];
 
-  // Per-video quality caps tried in order when playback errors or stalls
+  // Highest quality to request taken from the launcher max quality setting and unset means the best available
+  var QUALITY_BY_HEIGHT = { 2160: "hd2160", 1440: "hd1440", 1080: "hd1080", 720: "hd720", 480: "large", 360: "medium" };
+  var MAX_QUALITY = QUALITY_BY_HEIGHT["__YTKIOSK_MAX_QUALITY__"] || null;
+
+  // Per-video quality caps tried in order below MAX_QUALITY when playback errors stalls or rebuffers
   // Each video's working cap is saved so rewatches start at that quality
-  var QUALITY_FALLBACKS = ["hd1080", "hd720"];
+  var QUALITY_FALLBACKS = ["hd1080", "hd720", "large", "medium"].filter(function (q) {
+    return !MAX_QUALITY || QUALITY_ORDER.indexOf(q) > QUALITY_ORDER.indexOf(MAX_QUALITY);
+  }).slice(0, 2);
+  // Rebuffers within REBUFFER_WINDOW_MS that trigger a fallback from the launcher setting and 0 turns the check off
+  var REBUFFER_SETTING = "__YTKIOSK_REBUFFER_LIMIT__";
+  var REBUFFER_LIMIT = /^\d+$/.test(REBUFFER_SETTING) ? Number(REBUFFER_SETTING) : 3;
+  var REBUFFER_WINDOW_MS = 60000;
+  var REBUFFER_GRACE_MS = 3000;
+  var rebuffers = [];
+  var lastJumpAt = 0;
   var QUALITY_CAPS_KEY = "ytkiosk-quality-caps";
   var QUALITY_CAPS_MAX = 200;
   var STALL_MS = 10000;
@@ -79,7 +92,7 @@
       var available = typeof player.getAvailableQualityLevels === "function"
         ? player.getAvailableQualityLevels()
         : [];
-      var cap = qualityCap(player);
+      var cap = qualityCap(player) || MAX_QUALITY;
       var allowed = cap ? QUALITY_ORDER.slice(QUALITY_ORDER.indexOf(cap)) : QUALITY_ORDER;
       var best = allowed.filter(function (q) { return available.indexOf(q) !== -1; })[0] || cap || "hd2160";
       if (typeof player.setPlaybackQualityRange === "function") {
@@ -287,7 +300,7 @@
   }
 
   // Samples the content position and catches stream ads on every timeupdate
-  // Also re-mutes the video during ads and logs playback errors
+  // Also re-mutes during ads and steps quality down on errors or REBUFFER_LIMIT rebuffers in REBUFFER_WINDOW_MS
   function watchVideo(video) {
     if (video.ytkioskWatched) return;
     video.ytkioskWatched = true;
@@ -296,6 +309,18 @@
       var player = findMoviePlayer();
       adLog({ type: "video-error", code: error.code, message: error.message, videoId: player && videoIdOf(player) });
       if (player) stepDownQuality(player, "error " + error.code);
+    });
+    ["seeking", "loadstart", "emptied"].forEach(function (type) {
+      video.addEventListener(type, function () { lastJumpAt = Date.now(); });
+    });
+    video.addEventListener("waiting", function () {
+      var now = Date.now();
+      if (!REBUFFER_LIMIT || adActive || video.paused || now - lastJumpAt < REBUFFER_GRACE_MS) return;
+      rebuffers = rebuffers.filter(function (t) { return now - t < REBUFFER_WINDOW_MS; }).concat(now);
+      if (rebuffers.length < REBUFFER_LIMIT) return;
+      rebuffers = [];
+      var player = findMoviePlayer();
+      if (player) stepDownQuality(player, "rebuffering");
     });
     video.addEventListener("volumechange", function () {
       if (adActive && !video.muted) video.muted = true;

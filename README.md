@@ -2,7 +2,7 @@
 
 A controller friendly `youtube.com/tv` kiosk launched from Steam Big Picture. It runs Brave in kiosk mode with a small extension (`shared/inject.js`) that:
 
-* forces the best quality, falling back to 1080p and then 720p for videos that error, stall or drop too many frames (for example AV1 4K on GPUs without AV1 decode)
+* forces the best quality (or a maximum you set), falling back two steps for videos that error, stall, rebuffer or drop too many frames
 * skips ads (muted, rewinding any overshoot) and SponsorBlock sponsor segments
 * hides Shorts, dismisses "Are you still watching?", and hides an idle cursor
 
@@ -33,10 +33,15 @@ Hold **L3 + R3** for a second, or hold **Escape + Enter** (A + B with the AntiMi
 
 ## Settings
 
-**Dropped frame threshold** (default 20). When more than this percent of frames drop over 10 seconds of playback, the video falls back to a lower quality. If playback looks fine to you at a higher drop rate, raise it, or set it to 0 to turn the check off.
+Set these in the Steam launch options. On Linux use `NAME=value %command%` (for example `YTKIOSK_MAX_QUALITY=1080 %command%`). On Windows add `-Name value` (for example `-MaxQuality 1080`).
 
-* Linux: put `YTKIOSK_DROPPED_FRAME_PERCENT=35 %command%` in the Steam launch options.
-* Windows: add `-DroppedFramePercent 35` to the launch options.
+| Linux | Windows | Default | What it does |
+|---|---|---|---|
+| `YTKIOSK_MAX_QUALITY` | `-MaxQuality` | best available | Highest quality to request: 2160, 1440, 1080, 720, 480 or 360. Use it if your connection can't keep up with 4K. Fallbacks step down from here. |
+| `YTKIOSK_DROPPED_FRAME_PERCENT` | `-DroppedFramePercent` | 20 | Drop to a lower quality when more than this percent of frames drop over 10 seconds. Raise it if playback looks fine to you. 0 turns it off. |
+| `YTKIOSK_REBUFFER_LIMIT` | `-RebufferLimit` | 3 | Drop to a lower quality after this many buffering pauses within a minute (pauses right after a seek or skip don't count). 0 turns it off. |
+
+A video that stalls for 10 seconds or errors always falls back, whatever these are set to.
 
 ## Development
 
