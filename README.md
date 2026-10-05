@@ -22,7 +22,7 @@ Each release has a separate zip for each platform. Each zip is ready to use and 
 
 Requires the Brave flatpak (`com.brave.Browser`), the AntiMicroX flatpak (`io.github.antimicrox.antimicrox`) and `wmctrl`.
 
-1. Copy `youtube-tv-kiosk.sh` to `~/.local/bin/` and make it executable.
+1. Copy `youtube-tv-kiosk.sh` and `inject.js` to `~/.local/bin/`, and make the script executable. The script reads `inject.js` from its own folder on every launch.
 2. Copy `youtube-tv.gamecontroller.amgp` to your home folder.
 3. Copy the release's `ublock-origin` folder to `~/.var/app/com.brave.Browser/data/ublock-origin`.
 4. Add the script to Steam as a non Steam game, and set Steam Input to "Forced Off" for it. AntiMicroX handles the controller, because Steam Input's keyboard emulation doesn't work under KWin on Wayland.
