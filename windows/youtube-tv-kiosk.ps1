@@ -147,17 +147,29 @@ try {
   // Same fix DeckTube ships by default for the Steam Deck, which has the same
   // gap: make the codec-support checks the player actually uses report AV1 as
   // unsupported, so it falls back to VP9/H264 at the same resolution instead.
+  function isAv1(type) {
+    return typeof type === "string" && /av01/i.test(type);
+  }
   try {
     var videoProto = HTMLMediaElement.prototype;
     var originalCanPlayType = videoProto.canPlayType;
     videoProto.canPlayType = function (type) {
-      if (typeof type === "string" && /av01/i.test(type)) return "";
+      if (isAv1(type)) return "";
       return originalCanPlayType.call(this, type);
     };
     var originalIsTypeSupported = MediaSource.isTypeSupported;
     MediaSource.isTypeSupported = function (type) {
-      if (typeof type === "string" && /av01/i.test(type)) return false;
+      if (isAv1(type)) return false;
       return originalIsTypeSupported.call(MediaSource, type);
+    };
+  } catch (e) {}
+  try {
+    var originalDecodingInfo = MediaCapabilities.prototype.decodingInfo;
+    MediaCapabilities.prototype.decodingInfo = function (config) {
+      if (isAv1(config && config.video && config.video.contentType)) {
+        return Promise.resolve({ supported: false, smooth: false, powerEfficient: false });
+      }
+      return originalDecodingInfo.call(this, config);
     };
   } catch (e) {}
 
@@ -219,6 +231,18 @@ try {
       }
       player.setPlaybackQuality(best);
     } catch (e) {}
+  }
+
+  // Logs the codec and resolution the player picked once per video
+  var codecLoggedFor = null;
+  function logPlaybackCodec(player) {
+    var videoId = videoIdOf(player);
+    if (!videoId || videoId === codecLoggedFor) return;
+    var stats = {};
+    try { stats = player.getStatsForNerds() || {}; } catch (e) {}
+    if (!stats.codecs) return;
+    codecLoggedFor = videoId;
+    adLog({ type: "codec", videoId: videoId, codecs: stats.codecs, resolution: stats.resolution });
   }
 
   // SponsorBlock: fetch skip segments for the current video from the public API
@@ -354,11 +378,16 @@ try {
     return null;
   }
 
-  // Samples the content position on every timeupdate and catches stream ads the moment they start
-  // Also re-mutes the video whenever the player unmutes it during an ad
+  // Samples the content position and catches stream ads on every timeupdate
+  // Also re-mutes the video during ads and logs playback errors
   function watchVideo(video) {
     if (video.ytkioskWatched) return;
     video.ytkioskWatched = true;
+    video.addEventListener("error", function () {
+      var error = video.error || {};
+      var player = findMoviePlayer();
+      adLog({ type: "video-error", code: error.code, message: error.message, videoId: player && videoIdOf(player) });
+    });
     video.addEventListener("volumechange", function () {
       if (adActive && !video.muted) video.muted = true;
     });
@@ -577,6 +606,7 @@ try {
     var player = findMoviePlayer();
     if (!player) return;
     forceHighestQuality(player);
+    logPlaybackCodec(player);
     skipSponsorSegments(player);
   }, 1500);
 
