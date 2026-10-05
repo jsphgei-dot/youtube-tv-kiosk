@@ -78,7 +78,7 @@ try {
         Set-Content -LiteralPath $AntiMicroXPidFile -Value $antiMicroXProc.Id
     }
 
-    # Extension rebuilt on every launch from inject.js next to this script
+    # Extension rebuilt on every launch from inject.js next to this script or in the repo shared folder
     Write-Utf8NoBom (Join-Path $ExtDir 'manifest.json') @'
 {
   "manifest_version": 3,

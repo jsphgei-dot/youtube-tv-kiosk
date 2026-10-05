@@ -16,7 +16,7 @@ function has(cmd) {
 
 // Pulls the body of a quoted heredoc that writes the named file
 function heredoc(script, file) {
-  const match = script.match(new RegExp(`cat > "\\$EXT_DIR/${file}" <<'EOF'\\n([\\s\\S]*?)\\nEOF\\n`));
+  const match = script.match(new RegExp(`cat > "\\$EXT_DIR/${file}" <<'?EOF'?\\n([\\s\\S]*?)\\nEOF\\n`));
   assert.ok(match, `heredoc for ${file} not found`);
   return match[1];
 }
@@ -68,7 +68,8 @@ test("both launchers load the shared inject.js and swap in the exit token", () =
   assert.match(windows, /Replace\('__YTKIOSK_EXIT_TOKEN__', \$ExitToken\)/);
   assert.match(windows, /Replace\('__YTKIOSK_DROPPED_FRAME_PERCENT__', \$droppedFrameSetting\)/);
   assert.match(fs.readFileSync(INJECT_PATH, "utf8"), /__YTKIOSK_EXIT_TOKEN__/);
-  assert.match(heredoc(linux, "exit-bridge.js"), /__YTKIOSK_EXIT_TOKEN__/);
+  assert.match(heredoc(linux, "exit-bridge.js"), /"\$EXIT_TOKEN"/);
+  assert.ok(linux.indexOf("EXIT_TOKEN=") < linux.indexOf('cat > "$EXT_DIR/exit-bridge.js"'), "token defined before the bridge is written");
 });
 
 test("no inject.js copy is pasted back into a launcher", () => {

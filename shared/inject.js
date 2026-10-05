@@ -148,8 +148,7 @@
   function logPlaybackCodec(player) {
     var videoId = videoIdOf(player);
     if (!videoId || videoId === codecLoggedFor) return;
-    var stats = {};
-    try { stats = player.getStatsForNerds() || {}; } catch (e) {}
+    var stats = playerStats(player);
     if (!stats.codecs) return;
     codecLoggedFor = videoId;
     adLog({ type: "codec", videoId: videoId, codecs: stats.codecs, resolution: stats.resolution });
@@ -191,8 +190,8 @@
       return;
     }
 
-    if (!sponsorSegments.length || typeof player.getCurrentTime !== "function") return;
-    var t = player.getCurrentTime();
+    var t = playerTime(player);
+    if (!sponsorSegments.length || t === null) return;
     for (var i = 0; i < sponsorSegments.length; i++) {
       var seg = sponsorSegments[i];
       if (t >= seg[0] && t < seg[1] - 0.25) {
@@ -234,13 +233,12 @@
     } catch (e) {}
   }
 
+  function playerStats(player) {
+    try { return (player.getStatsForNerds && player.getStatsForNerds()) || {}; } catch (e) { return {}; }
+  }
+
   function playerDebugInfo(player) {
-    try {
-      var stats = player.getStatsForNerds && player.getStatsForNerds();
-      return (stats && stats.debug_info) || "";
-    } catch (e) {
-      return "";
-    }
+    return playerStats(player).debug_info || "";
   }
 
   // Logs which player APIs exist once per page load
@@ -374,12 +372,7 @@
     if (!video.paused) {
       var adTexts = findLeavesByText(AD_TEXT, leaves);
       if (adTexts.length) signals.push("text:" + adTexts[0].textContent.trim().slice(0, 20));
-      for (var i = 0; i < adTexts.length; i++) {
-        if (SKIP_TEXT.test(adTexts[i].textContent.trim())) {
-          skipButton = adTexts[i];
-          break;
-        }
-      }
+      skipButton = adTexts.filter(function (el) { return SKIP_TEXT.test(el.textContent.trim()); })[0] || null;
     }
 
     if (!signals.length) {
@@ -412,9 +405,7 @@
     video.muted = true;
 
     if (skipButton) {
-      var clickable = skipButton;
-      for (var j = 0; j < 5 && clickable && !/button/i.test(clickable.tagName); j++) clickable = clickable.parentElement;
-      (clickable || skipButton).click();
+      (closestAncestor(skipButton, 6, isButtonLike) || skipButton).click();
       adActions.push("skip-click");
       return;
     }
@@ -451,6 +442,18 @@
       .filter(function (leaf) { return pattern.test(leaf.text); })
       .map(function (leaf) { return leaf.el; });
   }
+  function isButtonLike(el) {
+    return /button/i.test(el.tagName);
+  }
+
+  // First of el and its ancestors up to levels elements in total that passes the test
+  function closestAncestor(el, levels, test) {
+    for (var i = 0; i < levels && el; i++, el = el.parentElement) {
+      if (el.tagName && test(el)) return el;
+    }
+    return null;
+  }
+
   function findLeafByText(pattern, leaves) {
     return findLeavesByText(pattern, leaves)[0] || null;
   }
@@ -459,23 +462,19 @@
   function hideShortsShelf(leaves) {
     var headings = findLeavesByText(/^shorts$/i, leaves);
     for (var h = 0; h < headings.length; h++) {
-      var el = headings[h];
-      for (var i = 0; i < 8 && el; i++) {
-        if (el.tagName && /shelf/i.test(el.tagName)) {
-          el.style.display = "none";
-          break;
-        }
-        el = el.parentElement;
-      }
+      var shelf = closestAncestor(headings[h], 8, function (el) { return /shelf/i.test(el.tagName); });
+      if (shelf) shelf.style.display = "none";
     }
   }
 
   // Clicks the focused button on the Are you still watching prompt once per appearance
   var dismissedStillWatching = false;
-  function findButtonLike(root) {
+  function buttonIn(root) {
+    var focused = root.querySelector && root.querySelector("[focused]");
+    if (focused) return focused;
     var all = root.querySelectorAll ? root.querySelectorAll("*") : [];
     for (var i = 0; i < all.length; i++) {
-      if (/button/i.test(all[i].tagName)) return all[i];
+      if (isButtonLike(all[i])) return all[i];
     }
     return null;
   }
@@ -486,16 +485,10 @@
       return;
     }
     if (dismissedStillWatching) return;
-    var container = heading;
-    for (var i = 0; i < 10 && container; i++) {
-      var button = (container.querySelector && container.querySelector("[focused]")) || findButtonLike(container);
-      if (button) {
-        button.click();
-        dismissedStillWatching = true;
-        return;
-      }
-      container = container.parentElement;
-    }
+    var container = closestAncestor(heading, 10, buttonIn);
+    if (!container) return;
+    buttonIn(container).click();
+    dismissedStillWatching = true;
   }
 
   // Hides the mouse cursor after a few idle seconds and shows it again on movement
@@ -511,14 +504,12 @@
     document.documentElement.style.cursor = "none";
     cursorHidden = true;
   }
-  window.addEventListener("mousemove", function () {
+  function onMouseActivity() {
     lastMouseActivity = Date.now();
     if (cursorHidden) showCursor();
-  });
-  window.addEventListener("mousedown", function () {
-    lastMouseActivity = Date.now();
-    if (cursorHidden) showCursor();
-  });
+  }
+  window.addEventListener("mousemove", onMouseActivity);
+  window.addEventListener("mousedown", onMouseActivity);
   setInterval(function () {
     if (!cursorHidden && Date.now() - lastMouseActivity >= CURSOR_IDLE_MS) hideCursor();
   }, 200);
@@ -575,6 +566,11 @@
     }
   } catch (e) {}
 
+  function setExitChoice(choice) {
+    exitChoice = choice;
+    renderExitChoice();
+  }
+
   function renderExitChoice() {
     for (var i = 0; i < exitButtons.length; i++) {
       var on = i === exitChoice;
@@ -614,8 +610,7 @@
     box.appendChild(hint);
     box.appendChild(row);
     exitDialog.appendChild(box);
-    exitChoice = 0; // default to the safe option
-    renderExitChoice();
+    setExitChoice(0); // default to the safe option
     padsBlocked = true;
     document.documentElement.appendChild(exitDialog);
   }
@@ -664,11 +659,9 @@
     e.stopImmediatePropagation();
     if (e.type !== "keydown" || e.repeat || exiting) return;
     if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
-      exitChoice = 0;
-      renderExitChoice();
+      setExitChoice(0);
     } else if (e.key === "ArrowRight" || e.key === "ArrowDown") {
-      exitChoice = 1;
-      renderExitChoice();
+      setExitChoice(1);
     } else if (e.key === "Enter" || e.key === " ") {
       swallowKeyUp = e.key;
       confirmExitChoice();
@@ -701,8 +694,8 @@
     function edge(i) { return pressed[i] && !prevPressed[i]; }
 
     if (exitDialog && !exiting) {
-      if (edge("left") || edge("up")) { exitChoice = 0; renderExitChoice(); }
-      if (edge("right") || edge("down")) { exitChoice = 1; renderExitChoice(); }
+      if (edge("left") || edge("up")) setExitChoice(0);
+      if (edge("right") || edge("down")) setExitChoice(1);
       if (edge("a")) confirmExitChoice();
       else if (edge("b")) closeExitDialog();
     } else if (!exitDialog) {

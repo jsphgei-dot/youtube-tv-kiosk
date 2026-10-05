@@ -192,6 +192,11 @@ function createKiosk(options = {}) {
     return event;
   }
 
+  function openExitMenu() {
+    key("keydown", "Escape");
+    key("keydown", "Enter");
+  }
+
   function setPad(mapping, pressedButtons) {
     const buttons = Array.from({ length: 17 }, (_, i) => ({ pressed: pressedButtons.includes(i) }));
     pads.length = 0;
@@ -221,7 +226,7 @@ function createKiosk(options = {}) {
     return leaf;
   }
 
-  return { sandbox, state, video, player, document, store, advance, key, setPad, exitDialogOpen, log, clock, addText, walks, FakeElement };
+  return { sandbox, state, video, player, document, store, advance, key, openExitMenu, setPad, exitDialogOpen, log, clock, addText, walks, FakeElement };
 }
 
 module.exports = { createKiosk, INJECT_PATH, FakeElement };

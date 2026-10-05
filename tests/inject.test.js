@@ -4,6 +4,24 @@ const { createKiosk } = require("./harness");
 
 const AV1 = 'video/mp4; codecs="av01.0.12M.08"';
 
+// Plays content for the given seconds with a timeupdate every quarter second
+function playContent(k, seconds) {
+  for (let i = 0; i < seconds * 4; i++) {
+    k.state.time += 0.25;
+    k.advance(250);
+    k.video.emit("timeupdate");
+  }
+}
+
+// Advances in small steps until an entry of the given type is logged
+function waitForLog(k, type, maxMs = 3000) {
+  for (let waited = 0; waited < maxMs; waited += 50) {
+    if (k.log(type).length) return true;
+    k.advance(50);
+  }
+  return k.log(type).length > 0;
+}
+
 test("codec checks are left untouched so av1 works where the device supports it", async () => {
   const k = createKiosk();
   const s = k.sandbox;
@@ -23,16 +41,14 @@ test("escape plus enter opens the exit menu but escape alone does not", () => {
 
 test("held enter repeat does not dismiss the exit menu", () => {
   const k = createKiosk();
-  k.key("keydown", "Escape");
-  k.key("keydown", "Enter");
+  k.openExitMenu();
   k.key("keydown", "Enter", { repeat: true });
   assert.equal(k.exitDialogOpen(), true);
 });
 
 test("choosing exit writes the exit token into the page title", () => {
   const k = createKiosk();
-  k.key("keydown", "Escape");
-  k.key("keydown", "Enter");
+  k.openExitMenu();
   k.key("keyup", "Escape");
   k.key("keyup", "Enter");
   k.key("keydown", "ArrowRight");
@@ -42,8 +58,7 @@ test("choosing exit writes the exit token into the page title", () => {
 
 test("cancel is the default choice in the exit menu", () => {
   const k = createKiosk();
-  k.key("keydown", "Escape");
-  k.key("keydown", "Enter");
+  k.openExitMenu();
   k.key("keyup", "Enter");
   k.key("keydown", "Enter");
   assert.equal(k.exitDialogOpen(), false);
@@ -76,11 +91,7 @@ test("a quick l3 plus r3 tap does not open the exit menu", () => {
 test("stitched ads are muted and overskip rewinds to the pre-ad position", () => {
   const k = createKiosk();
   k.advance(1500);
-  for (let i = 0; i < 40; i++) {
-    k.state.time += 0.25;
-    k.advance(250);
-    k.video.emit("timeupdate");
-  }
+  playContent(k, 10);
   k.state.debugInfo = "SSAP, AD";
   k.video.emit("timeupdate");
   assert.equal(k.video.muted, true);
@@ -225,22 +236,13 @@ test("the extension log keeps the newest 150 entries", () => {
 test("ad end stays muted through the rewind and unmutes only when playback resumes", () => {
   const k = createKiosk();
   k.advance(1500);
-  for (let i = 0; i < 20; i++) {
-    k.state.time += 0.25;
-    k.advance(250);
-    k.video.emit("timeupdate");
-  }
+  playContent(k, 5);
   k.state.debugInfo = "SSAP, AD";
   k.video.emit("timeupdate");
   k.advance(1000);
   k.state.debugInfo = "SSAP, CONTENT";
   k.state.time = 300;
-  let ended = false;
-  for (let i = 0; i < 40 && !ended; i++) {
-    k.advance(50);
-    ended = k.log("ad-end").length > 0;
-  }
-  assert.ok(ended, "ad break ended");
+  assert.ok(waitForLog(k, "ad-end"), "ad break ended");
   assert.equal(k.video.paused, true, "paused right after the break");
   assert.equal(k.video.muted, true, "still muted during the rewind");
   assert.equal(k.state.time, 5, "already rewound while paused");
@@ -322,11 +324,7 @@ test("an ad starting during the post-ad pause does not leave the video stuck mut
   k.state.debugInfo = "SSAP, AD";
   k.video.emit("timeupdate");
   k.state.debugInfo = "SSAP, CONTENT";
-  let ended = false;
-  for (let i = 0; i < 60 && !ended; i++) {
-    k.advance(50);
-    ended = k.log("ad-end").length > 0;
-  }
+  waitForLog(k, "ad-end");
   k.state.debugInfo = "SSAP, AD";
   k.advance(1000);
   k.state.debugInfo = "SSAP, CONTENT";

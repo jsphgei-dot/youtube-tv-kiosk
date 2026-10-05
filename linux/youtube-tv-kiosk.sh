@@ -64,10 +64,13 @@ cat > "$EXT_DIR/manifest.json" <<'EOF'
 }
 EOF
 
+# Random per-launch token the exit popup writes into the page title
+EXIT_TOKEN="ytkiosk-exit-$(tr -d '-' < /proc/sys/kernel/random/uuid)"
+
 # Closes every Brave window once the exit popup puts this launch's token in the page title
-cat > "$EXT_DIR/exit-bridge.js" <<'EOF'
+cat > "$EXT_DIR/exit-bridge.js" <<EOF
 var exitPoll = setInterval(function () {
-  if (document.title !== "__YTKIOSK_EXIT_TOKEN__") return;
+  if (document.title !== "$EXIT_TOKEN") return;
   clearInterval(exitPoll);
   chrome.runtime.sendMessage("ytkiosk-exit");
 }, 250);
@@ -82,8 +85,6 @@ chrome.runtime.onMessage.addListener(function (message) {
 });
 EOF
 
-# Random per-launch token the exit popup writes into the page title
-EXIT_TOKEN="ytkiosk-exit-$(tr -d '-' < /proc/sys/kernel/random/uuid)"
 # Dropped frame percent that triggers a quality fallback with 0 turning the check off
 DROPPED_FRAME_PERCENT="${YTKIOSK_DROPPED_FRAME_PERCENT:-20}"
 if ! [[ "$DROPPED_FRAME_PERCENT" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
@@ -93,7 +94,6 @@ fi
 sed -e "s/__YTKIOSK_EXIT_TOKEN__/$EXIT_TOKEN/g" \
   -e "s/__YTKIOSK_DROPPED_FRAME_PERCENT__/$DROPPED_FRAME_PERCENT/g" \
   "$INJECT_SRC" > "$EXT_DIR/inject.js"
-sed -i "s/__YTKIOSK_EXIT_TOKEN__/$EXIT_TOKEN/g" "$EXT_DIR/exit-bridge.js"
 
 if [ -f "$UBO_DIR/manifest.json" ]; then
   LOAD_EXTS="$EXT_DIR,$UBO_DIR"
