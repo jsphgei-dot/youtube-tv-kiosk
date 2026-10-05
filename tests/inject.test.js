@@ -226,3 +226,29 @@ test("the extension log keeps the newest 150 entries", () => {
   assert.ok(log.some((e) => e.type === "probe"), "new entries kept");
   assert.equal(log[0].i, 200 - (150 - log.filter((e) => e.type !== "old").length), "oldest entries dropped");
 });
+
+test("ad end pauses briefly after unmuting and rewinding before resuming", () => {
+  const k = createKiosk();
+  k.advance(1500);
+  for (let i = 0; i < 20; i++) {
+    k.state.time += 0.25;
+    k.advance(250);
+    k.video.emit("timeupdate");
+  }
+  k.state.debugInfo = "SSAP, AD";
+  k.video.emit("timeupdate");
+  k.advance(1000);
+  k.state.debugInfo = "SSAP, CONTENT";
+  k.state.time = 300;
+  let ended = false;
+  for (let i = 0; i < 40 && !ended; i++) {
+    k.advance(50);
+    ended = k.log("ad-end").length > 0;
+  }
+  assert.ok(ended, "ad break ended");
+  assert.equal(k.video.paused, true, "paused right after the break");
+  assert.equal(k.video.muted, false, "already unmuted while paused");
+  assert.equal(k.state.time, 5, "already rewound while paused");
+  k.advance(600);
+  assert.equal(k.video.paused, false, "resumed after the delay");
+});

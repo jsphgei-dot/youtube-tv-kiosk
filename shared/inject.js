@@ -214,6 +214,7 @@
   var savedMuted = null;
   var probedPlayer = false;
   var AD_END_GRACE_TICKS = 2;
+  var AD_RESUME_DELAY_MS = 500;
   var AD_TICK_MS = 1000;
   var CONTENT_SAMPLES_MAX = 12;
   var adQuietTicks = 0;
@@ -299,9 +300,21 @@
     });
   }
 
+  function setPlaying(player, video, playing) {
+    try {
+      var method = playing ? "playVideo" : "pauseVideo";
+      if (typeof player[method] === "function") player[method]();
+      else if (playing) video.play();
+      else video.pause();
+    } catch (e) {}
+  }
+
   // Restores playback and rewinds any overskip to where the content left off or the start
+  // Pauses for AD_RESUME_DELAY_MS around the unmute and rewind so the first words are not lost
   function endAd(player, video) {
     var videoId = videoIdOf(player);
+    var wasPlaying = !video.paused;
+    if (wasPlaying) setPlaying(player, video, false);
     adActive = false;
     adQuietTicks = 0;
     video.playbackRate = savedRate;
@@ -315,6 +328,7 @@
         adActions.push("rewind");
       }
     } catch (e) {}
+    if (wasPlaying) setTimeout(function () { setPlaying(player, video, true); }, AD_RESUME_DELAY_MS);
     adLog({
       type: "ad-end",
       secs: Math.round((Date.now() - adStartedAt) / 1000),

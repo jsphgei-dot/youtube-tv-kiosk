@@ -73,6 +73,8 @@ function createKiosk(options = {}) {
     setPlaybackQuality: (q) => state.qualities.push(q),
     setPlaybackQualityRange: () => {},
     loadVideoById: (id, t, q) => state.loads.push([id, t, q]),
+    pauseVideo: () => (video.paused = true),
+    playVideo: () => (video.paused = false),
     querySelector: () => video,
   });
 
@@ -141,7 +143,9 @@ function createKiosk(options = {}) {
       return clock.timers.length;
     },
     clearInterval: () => {},
-    setTimeout: () => {},
+    setTimeout: (fn, ms) => {
+      clock.timers.push({ fn, ms, next: clock.now + ms, once: true });
+    },
   };
   vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(INJECT_PATH, "utf8"), sandbox);
@@ -152,7 +156,8 @@ function createKiosk(options = {}) {
       const next = clock.timers.reduce((a, t) => (t.next < a.next ? t : a), { next: Infinity });
       if (next.next > end) break;
       clock.now = next.next;
-      next.next += next.ms;
+      if (next.once) clock.timers.splice(clock.timers.indexOf(next), 1);
+      else next.next += next.ms;
       next.fn();
     }
     clock.now = end;
