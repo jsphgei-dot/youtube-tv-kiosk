@@ -289,6 +289,12 @@ try {
   var savedRate = null;
   var savedMuted = null;
   var probedPlayer = false;
+  var AD_END_GRACE_TICKS = 2;
+  var AD_TICK_MS = 1000;
+  var CONTENT_SAMPLES_MAX = 12;
+  var adQuietTicks = 0;
+  var contentSamples = [];
+  var resumePoint = null;
 
   function adLog(entry) {
     try {
@@ -323,14 +329,83 @@ try {
     });
   }
 
-  function handleAds(player) {
+  function isSsapAd(player) {
+    return /^SSAP,\s*AD/i.test(String(playerDebugInfo(player)));
+  }
+
+  function playerTime(player) {
+    try { return player.getCurrentTime(); } catch (e) { return null; }
+  }
+
+  function videoIdOf(player) {
+    try { return (player.getVideoData() || {}).video_id; } catch (e) { return undefined; }
+  }
+
+  function sampleContent(player) {
+    contentSamples.push({ time: playerTime(player), videoId: videoIdOf(player), at: Date.now() });
+    if (contentSamples.length > CONTENT_SAMPLES_MAX) contentSamples.shift();
+  }
+
+  // Last content position sampled before the cutoff time
+  function sampleBefore(cutoff) {
+    for (var i = contentSamples.length - 1; i >= 0; i--) {
+      if (contentSamples[i].at <= cutoff) return contentSamples[i];
+    }
+    return null;
+  }
+
+  // Samples the content position on every timeupdate and catches stream ads the moment they start
+  // Also re-mutes the video whenever the player unmutes it during an ad
+  function watchVideo(video) {
+    if (video.ytkioskWatched) return;
+    video.ytkioskWatched = true;
+    video.addEventListener("volumechange", function () {
+      if (adActive && !video.muted) video.muted = true;
+    });
+    video.addEventListener("timeupdate", function () {
+      if (adActive) return;
+      var player = findMoviePlayer();
+      if (!player) return;
+      if (isSsapAd(player)) handleAds(player, 0);
+      else sampleContent(player);
+    });
+  }
+
+  // Restores playback and rewinds any overskip to where the content left off or the start
+  function endAd(player, video) {
+    var videoId = videoIdOf(player);
+    adActive = false;
+    adQuietTicks = 0;
+    video.playbackRate = savedRate;
+    video.muted = savedMuted;
+    savedRate = savedMuted = null;
+    var resumeAt = resumePoint && resumePoint.videoId === videoId ? resumePoint.time : 0;
+    var endTime = playerTime(player);
+    try {
+      if (adActions.length && endTime > resumeAt + 1) {
+        player.seekTo(resumeAt, true);
+        adActions.push("rewind");
+      }
+    } catch (e) {}
+    adLog({
+      type: "ad-end",
+      secs: Math.round((Date.now() - adStartedAt) / 1000),
+      actions: adActions,
+      playerTime: endTime,
+      videoTime: video.currentTime,
+      resumeAt: resumeAt
+    });
+  }
+
+  // lagMs is how long the ad may have played before this call noticed it
+  function handleAds(player, lagMs) {
     var video = (player.querySelector && player.querySelector("video")) || document.querySelector("video");
     if (!video) return;
     probePlayer(player);
+    watchVideo(video);
 
     var signals = [];
-    var debugInfo = String(playerDebugInfo(player));
-    if (/^SSAP,\s*AD/i.test(debugInfo)) signals.push("ssap");
+    if (isSsapAd(player)) signals.push("ssap");
     // Text checks only while something is actually playing, so a "Sponsored"
     // tile on the home screen can't trip this.
     var skipButton = null;
@@ -346,24 +421,32 @@ try {
     }
 
     if (!signals.length) {
-      if (adActive) {
-        if (savedRate !== null) video.playbackRate = savedRate;
-        if (savedMuted !== null) video.muted = savedMuted;
-        savedRate = savedMuted = null;
-        adLog({ type: "ad-end", secs: Math.round((Date.now() - adStartedAt) / 1000), actions: adActions });
-        adActive = false;
-      }
+      if (!adActive) return;
+      // Stay muted through the short gap between back to back ads
+      video.playbackRate = savedRate;
+      if (++adQuietTicks >= AD_END_GRACE_TICKS) endAd(player, video);
       return;
     }
 
+    adQuietTicks = 0;
     if (!adActive) {
       adActive = true;
       adStartedAt = Date.now();
       adActions = [];
-      var data = {};
-      try { data = player.getVideoData() || {}; } catch (e) {}
-      adLog({ type: "ad-start", signals: signals, debugInfo: debugInfo.slice(0, 80), videoId: data.video_id });
+      savedRate = video.playbackRate;
+      savedMuted = video.muted;
+      resumePoint = sampleBefore(Date.now() - lagMs);
+      adLog({
+        type: "ad-start",
+        signals: signals,
+        debugInfo: String(playerDebugInfo(player)).slice(0, 80),
+        videoId: videoIdOf(player),
+        playerTime: playerTime(player),
+        videoTime: video.currentTime,
+        resumeAt: resumePoint && resumePoint.time
+      });
     }
+    video.muted = true;
 
     if (skipButton) {
       var clickable = skipButton;
@@ -385,12 +468,7 @@ try {
       } catch (e) {}
     }
 
-    if (savedRate === null) {
-      savedRate = video.playbackRate;
-      savedMuted = video.muted;
-      adActions.push("fast-forward");
-    }
-    video.muted = true;
+    if (adActions.indexOf("fast-forward") === -1) adActions.push("fast-forward");
     video.playbackRate = 16;
   }
 
@@ -505,8 +583,8 @@ try {
   // Ads get their own faster loop so they're caught within a second.
   setInterval(function () {
     var player = findMoviePlayer();
-    if (player) handleAds(player);
-  }, 1000);
+    if (player) handleAds(player, AD_TICK_MS);
+  }, AD_TICK_MS);
 
   // Exit combo: hold L3 + R3 (both sticks pressed in) on the controller for a second,
   // or hold Escape + Enter together (A + B when they send Enter and Escape),
