@@ -38,6 +38,14 @@ class FakeElement {
   querySelectorAll() {
     return [];
   }
+  contains(el) {
+    for (; el; el = el.parentElement) if (el === this) return true;
+    return false;
+  }
+  dispatchEvent(event) {
+    (this.dispatched = this.dispatched || []).push(event);
+    return true;
+  }
 }
 
 function createKiosk(options = {}) {
@@ -141,6 +149,11 @@ function createKiosk(options = {}) {
     },
     crypto: require("crypto").webcrypto,
     TextEncoder,
+    KeyboardEvent: class {
+      constructor(type, init) {
+        Object.assign(this, init, { type });
+      }
+    },
     Date: FakeDate,
     JSON,
     Math,

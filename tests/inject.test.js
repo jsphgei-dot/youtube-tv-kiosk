@@ -120,30 +120,32 @@ test("back to back ads stay muted through the gap between them", () => {
   assert.equal(k.video.muted, true);
 });
 
-test("a skip button is clicked as soon as it shows up while the ad keeps fast forwarding", () => {
+test("skip is pressed with enter as soon as it shows up while the ad keeps fast forwarding", () => {
   const k = createKiosk();
   k.advance(1500);
   playContent(k, 10);
   k.addText("Sponsored", ["YTLR-AD-BADGE"]);
   k.advance(1000);
   assert.equal(k.video.playbackRate, 16);
-  let clicks = 0;
+  k.video.currentTime = 9;
   const label = k.addText("Skip ad", ["YTLR-SKIP-BUTTON-RENDERER"]);
-  label.parentElement.click = () => clicks++;
+  const button = label.parentElement;
   k.advance(250);
-  assert.equal(clicks, 1, "clicked on the next quick check instead of the next full second");
+  const presses = () => (button.dispatched || []).map((e) => `${e.type}:${e.keyCode}`);
+  assert.deepEqual(presses(), ["keydown:13", "keyup:13"], "pressed on the next quick check instead of the next full second");
   k.advance(750);
   assert.equal(k.video.playbackRate, 16, "a visible skip button does not stop the fast forward");
+  k.video.currentTime = 0;
+  k.advance(1000);
+  assert.equal(presses().length, 8, "presses stop once the ad video jumps back");
 });
 
-test("a skip label is not clicked when no ad is playing", () => {
+test("a skip label is not pressed when no ad is playing", () => {
   const k = createKiosk();
-  let clicks = 0;
   const label = k.addText("Skip", ["YTLR-BUTTON"]);
-  label.parentElement.click = () => clicks++;
   k.video.paused = true;
   k.advance(5000);
-  assert.equal(clicks, 0);
+  assert.equal(label.parentElement.dispatched, undefined);
 });
 
 test("playback errors step quality down to 1080p then 720p and then stop", () => {

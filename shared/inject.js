@@ -214,7 +214,7 @@
     }
   }
 
-  // Detects ads by stream debug info or on screen labels then clicks Skip while seeking past or fast forwarding muted
+  // Detects ads by stream debug info or on screen labels then presses Skip while seeking past or fast forwarding muted
   // Every detection is logged under ytkiosk-adlog
   var AD_LOG_KEY = "ytkiosk-adlog";
   var AD_LOG_MAX = 150;
@@ -223,6 +223,8 @@
   var adActive = false;
   var adStartedAt = 0;
   var adActions = [];
+  var skipPressTime = null;
+  var skipDone = false;
   var lastAdSeekAt = 0;
   var savedRate = null;
   var savedMuted = null;
@@ -444,11 +446,37 @@
     video.playbackRate = 16;
   }
 
-  function clickSkip(leaves) {
+  // Presses Enter on Skip like a remote since a scripted click skips without starting the video
+  // Stops once the ad video jumps back which means the skip went through and starts over for the next Skip
+  function pressSkip(leaves) {
     var label = findLeafByText(SKIP_TEXT, leaves);
-    if (!label) return;
-    (closestAncestor(label, 6, isButtonLike) || label).click();
-    if (adActions.indexOf("skip-click") === -1) adActions.push("skip-click");
+    if (!label) {
+      skipPressTime = null;
+      skipDone = false;
+      return;
+    }
+    if (skipDone) return;
+    var player = findMoviePlayer();
+    var video = player && videoOf(player);
+    if (!video) return;
+    if (skipPressTime !== null && video.currentTime < skipPressTime) {
+      skipDone = true;
+      return;
+    }
+    var button = closestAncestor(label, 6, isButtonLike) || label;
+    var focused = document.activeElement;
+    pressEnter(focused && button.contains(focused) ? focused : button);
+    skipPressTime = video.currentTime;
+    if (adActions.indexOf("skip-press") === -1) adActions.push("skip-press");
+  }
+
+  function pressEnter(el) {
+    ["keydown", "keyup"].forEach(function (type) {
+      var event = new KeyboardEvent(type, { key: "Enter", code: "Enter", bubbles: true, cancelable: true });
+      Object.defineProperty(event, "keyCode", { get: function () { return 13; } });
+      Object.defineProperty(event, "which", { get: function () { return 13; } });
+      el.dispatchEvent(event);
+    });
   }
 
   // Finds page text by its visible words since the TV interface uses hashed class names
@@ -554,11 +582,11 @@
   }, 1500);
 
   // Page text checks share one walk of the page per second
-  // During ads the walk runs every SKIP_TICK_MS so Skip is clicked soon after it becomes active
+  // During ads the walk runs every SKIP_TICK_MS so Skip is pressed soon after it becomes active
   var textTicks = 0;
   setInterval(function () {
     var fullCheck = ++textTicks % (AD_TICK_MS / SKIP_TICK_MS) === 0;
-    if (!fullCheck && !adActive) return;
+    if (!fullCheck && (!adActive || skipDone)) return;
     var leaves = textLeaves();
     if (fullCheck) {
       hideShortsShelf(leaves);
@@ -566,7 +594,7 @@
       var player = findMoviePlayer();
       if (player) handleAds(player, AD_TICK_MS, leaves);
     }
-    if (adActive) clickSkip(leaves);
+    if (adActive) pressSkip(leaves);
   }, SKIP_TICK_MS);
 
   // Exit menu opened by holding L3 and R3 or Escape and Enter in the top frame only
