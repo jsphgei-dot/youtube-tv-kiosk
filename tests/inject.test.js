@@ -120,6 +120,32 @@ test("back to back ads stay muted through the gap between them", () => {
   assert.equal(k.video.muted, true);
 });
 
+test("a skip button is clicked as soon as it shows up while the ad keeps fast forwarding", () => {
+  const k = createKiosk();
+  k.advance(1500);
+  playContent(k, 10);
+  k.addText("Sponsored", ["YTLR-AD-BADGE"]);
+  k.advance(1000);
+  assert.equal(k.video.playbackRate, 16);
+  let clicks = 0;
+  const label = k.addText("Skip ad", ["YTLR-SKIP-BUTTON-RENDERER"]);
+  label.parentElement.click = () => clicks++;
+  k.advance(250);
+  assert.equal(clicks, 1, "clicked on the next quick check instead of the next full second");
+  k.advance(750);
+  assert.equal(k.video.playbackRate, 16, "a visible skip button does not stop the fast forward");
+});
+
+test("a skip label is not clicked when no ad is playing", () => {
+  const k = createKiosk();
+  let clicks = 0;
+  const label = k.addText("Skip", ["YTLR-BUTTON"]);
+  label.parentElement.click = () => clicks++;
+  k.video.paused = true;
+  k.advance(5000);
+  assert.equal(clicks, 0);
+});
+
 test("playback errors step quality down to 1080p then 720p and then stop", () => {
   const k = createKiosk();
   k.advance(1500);

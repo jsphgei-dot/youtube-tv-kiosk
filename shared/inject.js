@@ -214,7 +214,7 @@
     }
   }
 
-  // Detects ads by stream debug info or on screen labels then clicks Skip or seeks past or fast forwards muted
+  // Detects ads by stream debug info or on screen labels then clicks Skip while seeking past or fast forwarding muted
   // Every detection is logged under ytkiosk-adlog
   var AD_LOG_KEY = "ytkiosk-adlog";
   var AD_LOG_MAX = 150;
@@ -230,6 +230,7 @@
   var AD_END_GRACE_TICKS = 2;
   var AD_RESUME_DELAY_MS = 500;
   var AD_TICK_MS = 1000;
+  var SKIP_TICK_MS = 250;
   var CONTENT_SAMPLES_MAX = 12;
   var adQuietTicks = 0;
   var contentSamples = [];
@@ -393,11 +394,9 @@
     if (isSsapAd(player)) signals.push("ssap");
     // Text checks only while something is actually playing, so a "Sponsored"
     // tile on the home screen can't trip this.
-    var skipButton = null;
     if (!video.paused) {
-      var adTexts = findLeavesByText(AD_TEXT, leaves);
-      if (adTexts.length) signals.push("text:" + adTexts[0].textContent.trim().slice(0, 20));
-      skipButton = adTexts.filter(function (el) { return SKIP_TEXT.test(el.textContent.trim()); })[0] || null;
+      var adText = findLeafByText(AD_TEXT, leaves);
+      if (adText) signals.push("text:" + adText.textContent.trim().slice(0, 20));
     }
 
     if (!signals.length) {
@@ -429,12 +428,6 @@
     }
     video.muted = true;
 
-    if (skipButton) {
-      (closestAncestor(skipButton, 6, isButtonLike) || skipButton).click();
-      adActions.push("skip-click");
-      return;
-    }
-
     if (signals.indexOf("ssap") !== -1 && Date.now() - lastAdSeekAt > 3000) {
       try {
         var progress = player.getProgressState && player.getProgressState();
@@ -449,6 +442,13 @@
 
     if (adActions.indexOf("fast-forward") === -1) adActions.push("fast-forward");
     video.playbackRate = 16;
+  }
+
+  function clickSkip(leaves) {
+    var label = findLeafByText(SKIP_TEXT, leaves);
+    if (!label) return;
+    (closestAncestor(label, 6, isButtonLike) || label).click();
+    if (adActions.indexOf("skip-click") === -1) adActions.push("skip-click");
   }
 
   // Finds page text by its visible words since the TV interface uses hashed class names
@@ -554,13 +554,20 @@
   }, 1500);
 
   // Page text checks share one walk of the page per second
+  // During ads the walk runs every SKIP_TICK_MS so Skip is clicked soon after it becomes active
+  var textTicks = 0;
   setInterval(function () {
+    var fullCheck = ++textTicks % (AD_TICK_MS / SKIP_TICK_MS) === 0;
+    if (!fullCheck && !adActive) return;
     var leaves = textLeaves();
-    hideShortsShelf(leaves);
-    dismissStillWatchingPrompt(leaves);
-    var player = findMoviePlayer();
-    if (player) handleAds(player, AD_TICK_MS, leaves);
-  }, AD_TICK_MS);
+    if (fullCheck) {
+      hideShortsShelf(leaves);
+      dismissStillWatchingPrompt(leaves);
+      var player = findMoviePlayer();
+      if (player) handleAds(player, AD_TICK_MS, leaves);
+    }
+    if (adActive) clickSkip(leaves);
+  }, SKIP_TICK_MS);
 
   // Exit menu opened by holding L3 and R3 or Escape and Enter in the top frame only
   // Choosing Exit writes the launch token to the page title which gets Brave closed
