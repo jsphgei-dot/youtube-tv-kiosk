@@ -108,11 +108,15 @@ test("both launchers load the shared inject.js and swap in the exit token", () =
   assert.match(linux, /s\/__YTKIOSK_DROPPED_FRAME_PERCENT__\/\$DROPPED_FRAME_PERCENT\/g/);
   assert.match(linux, /s\/__YTKIOSK_MAX_QUALITY__\/\$MAX_QUALITY\/g/);
   assert.match(linux, /s\/__YTKIOSK_REBUFFER_LIMIT__\/\$REBUFFER_LIMIT\/g/);
+  assert.match(linux, /s\/__YTKIOSK_SPONSORBLOCK_CATEGORIES__\/\$SPONSORBLOCK_CATEGORIES\/g/);
+  assert.match(linux, /s\/__YTKIOSK_FALLBACK_DAYS__\/\$FALLBACK_DAYS\/g/);
   assert.match(windows, /shared\\inject\.js/);
   assert.match(windows, /Replace\('__YTKIOSK_EXIT_TOKEN__', \$ExitToken\)/);
   assert.match(windows, /Replace\('__YTKIOSK_DROPPED_FRAME_PERCENT__', \$droppedFrameSetting\)/);
   assert.match(windows, /Replace\('__YTKIOSK_MAX_QUALITY__', "\$MaxQuality"\)/);
   assert.match(windows, /Replace\('__YTKIOSK_REBUFFER_LIMIT__', "\$RebufferLimit"\)/);
+  assert.match(windows, /Replace\('__YTKIOSK_SPONSORBLOCK_CATEGORIES__', \$SponsorBlockCategories\.ToLowerInvariant\(\)\)/);
+  assert.match(windows, /Replace\('__YTKIOSK_FALLBACK_DAYS__', "\$FallbackDays"\)/);
   assert.match(fs.readFileSync(INJECT_PATH, "utf8"), /__YTKIOSK_EXIT_TOKEN__/);
   assert.match(heredoc(linux, "exit-bridge.js"), /"\$EXIT_TOKEN"/);
   assert.ok(linux.indexOf("EXIT_TOKEN=") < linux.indexOf('cat > "$EXT_DIR/exit-bridge.js"'), "token defined before the bridge is written");

@@ -20,7 +20,13 @@ param(
     [ValidateRange(0, 100)][int]$RebufferLimit = 3,
 
     # Highest quality to request such as 1080 for slower connections and unset means the best available
-    [ValidateSet('2160', '1440', '1080', '720', '480', '360')][string]$MaxQuality
+    [ValidateSet('2160', '1440', '1080', '720', '480', '360')][string]$MaxQuality,
+
+    # SponsorBlock categories to skip as a comma separated list
+    [ValidateScript({ -not ($_ -split ',' | Where-Object { $_ -notin 'sponsor', 'selfpromo', 'interaction', 'intro', 'outro', 'preview', 'hook', 'filler', 'music_offtopic' }) })][string]$SponsorBlockCategories = 'sponsor',
+
+    # Days a saved quality fallback lasts and 0 keeps it for good
+    [ValidateRange(0, 3650)][int]$FallbackDays = 0
 )
 
 # Windows PowerShell 5.1 leaves $PSScriptRoot empty inside param() defaults, so
@@ -109,7 +115,7 @@ try {
     if (-not (Test-Path -LiteralPath $injectSource)) { $injectSource = Join-Path $PSScriptRoot '..\shared\inject.js' }
     $injectJs = [System.IO.File]::ReadAllText($injectSource)
     $droppedFrameSetting = $DroppedFramePercent.ToString([System.Globalization.CultureInfo]::InvariantCulture)
-    $injectJs = $injectJs.Replace('__YTKIOSK_EXIT_TOKEN__', $ExitToken).Replace('__YTKIOSK_DROPPED_FRAME_PERCENT__', $droppedFrameSetting).Replace('__YTKIOSK_MAX_QUALITY__', "$MaxQuality").Replace('__YTKIOSK_REBUFFER_LIMIT__', "$RebufferLimit")
+    $injectJs = $injectJs.Replace('__YTKIOSK_EXIT_TOKEN__', $ExitToken).Replace('__YTKIOSK_DROPPED_FRAME_PERCENT__', $droppedFrameSetting).Replace('__YTKIOSK_MAX_QUALITY__', "$MaxQuality").Replace('__YTKIOSK_REBUFFER_LIMIT__', "$RebufferLimit").Replace('__YTKIOSK_SPONSORBLOCK_CATEGORIES__', $SponsorBlockCategories.ToLowerInvariant()).Replace('__YTKIOSK_FALLBACK_DAYS__', "$FallbackDays")
     Write-Utf8NoBom (Join-Path $ExtDir 'inject.js') $injectJs
 
     $extensions = $ExtDir

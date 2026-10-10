@@ -57,6 +57,10 @@
   var lastJumpAt = 0;
   var QUALITY_CAPS_KEY = "ytkiosk-quality-caps";
   var QUALITY_CAPS_MAX = 200;
+  // Days a saved fallback lasts from the launcher setting and 0 keeps it for good
+  var FALLBACK_DAYS_SETTING = "__YTKIOSK_FALLBACK_DAYS__";
+  var FALLBACK_DAYS = /^\d+$/.test(FALLBACK_DAYS_SETTING) ? Number(FALLBACK_DAYS_SETTING) : 0;
+  var DAY_MS = 86400000;
   var STALL_MS = 10000;
   // Percent of frames dropped over DROPPED_FRAME_WINDOW_MS that triggers a fallback
   // Launchers fill this in from their dropped frame setting and 0 turns the check off
@@ -69,21 +73,40 @@
   var lastProgressTime = null;
   var lastProgressAt = 0;
 
+  // Older saves hold only the step so they count as saved now
   function loadQualityCaps() {
-    try { return JSON.parse(localStorage.getItem(QUALITY_CAPS_KEY) || "{}"); } catch (e) { return {}; }
+    var caps;
+    try { caps = JSON.parse(localStorage.getItem(QUALITY_CAPS_KEY) || "{}"); } catch (e) { return {}; }
+    var converted = false;
+    for (var id in caps) {
+      if (typeof caps[id] === "number") { caps[id] = { step: caps[id], at: Date.now() }; converted = true; }
+    }
+    if (converted) try { localStorage.setItem(QUALITY_CAPS_KEY, JSON.stringify(caps)); } catch (e) {}
+    return caps;
+  }
+
+  // Saved fallback step for a video or undefined when there is none or it expired
+  function savedStep(videoId) {
+    var cap = qualityCaps[videoId];
+    if (!cap) return undefined;
+    if (FALLBACK_DAYS && Date.now() - cap.at > FALLBACK_DAYS * DAY_MS) {
+      delete qualityCaps[videoId];
+      return undefined;
+    }
+    return cap.step;
   }
 
   // Saves the cap as the newest entry and drops the oldest past QUALITY_CAPS_MAX
   function saveQualityCap(videoId, step) {
     delete qualityCaps[videoId];
-    qualityCaps[videoId] = step;
+    qualityCaps[videoId] = { step: step, at: Date.now() };
     var ids = Object.keys(qualityCaps);
     for (var i = 0; i < ids.length - QUALITY_CAPS_MAX; i++) delete qualityCaps[ids[i]];
     try { localStorage.setItem(QUALITY_CAPS_KEY, JSON.stringify(qualityCaps)); } catch (e) {}
   }
 
   function qualityCap(player) {
-    return QUALITY_FALLBACKS[qualityCaps[videoIdOf(player)]];
+    return QUALITY_FALLBACKS[savedStep(videoIdOf(player))];
   }
 
   function forceHighestQuality(player) {
@@ -102,16 +125,18 @@
     } catch (e) {}
   }
 
-  // Lowers this video's quality cap one step and reloads it at the same position
+  // Lowers this video's quality cap one step and reloads it at the same position or the live edge
   function stepDownQuality(player, reason) {
     var videoId = videoIdOf(player);
     if (!videoId || adActive) return;
-    var step = videoId in qualityCaps ? qualityCaps[videoId] + 1 : 0;
+    var saved = savedStep(videoId);
+    var step = saved === undefined ? 0 : saved + 1;
     if (step >= QUALITY_FALLBACKS.length) return;
     saveQualityCap(videoId, step);
     var quality = QUALITY_FALLBACKS[step];
-    var resumeAt = playerTime(player) || 0;
-    adLog({ type: "quality-fallback", videoId: videoId, quality: quality, reason: reason, position: resumeAt });
+    var live = isLive(player, videoOf(player));
+    var resumeAt = live ? undefined : playerTime(player) || 0;
+    adLog({ type: "quality-fallback", videoId: videoId, quality: quality, reason: reason, position: resumeAt, live: live });
     forceHighestQuality(player);
     try {
       if (typeof player.loadVideoById === "function") player.loadVideoById(videoId, resumeAt, quality);
@@ -167,9 +192,11 @@
     adLog({ type: "codec", videoId: videoId, codecs: stats.codecs, resolution: stats.resolution });
   }
 
-  // SponsorBlock skips sponsor segments using a SHA-256 hash prefix lookup
+  // SponsorBlock skips segments using a SHA-256 hash prefix lookup
   // so the server only learns the first four hex digits of the video ID hash
-  var SPONSORBLOCK_CATEGORIES = ["sponsor"];
+  // Categories come from the launcher setting as a comma separated list
+  var SPONSORBLOCK_SETTING = "__YTKIOSK_SPONSORBLOCK_CATEGORIES__";
+  var SPONSORBLOCK_CATEGORIES = /^[a-z_]+(,[a-z_]+)*$/.test(SPONSORBLOCK_SETTING) ? SPONSORBLOCK_SETTING.split(",") : ["sponsor"];
   var SPONSORBLOCK_PREFIX_LENGTH = 4;
   var sponsorSegments = [];
   var sponsorVideoId = null;
@@ -278,8 +305,12 @@
     try { return player.getCurrentTime(); } catch (e) { return null; }
   }
 
+  function videoData(player) {
+    try { return player.getVideoData() || {}; } catch (e) { return {}; }
+  }
+
   function videoIdOf(player) {
-    try { return (player.getVideoData() || {}).video_id; } catch (e) { return undefined; }
+    return videoData(player).video_id;
   }
 
   // Records where a video started the first time its ID shows up which is the pre-roll rewind target
@@ -347,7 +378,18 @@
     } catch (e) {}
   }
 
+  function isLive(player, video) {
+    return !!videoData(player).isLive || !!video && video.duration === Infinity;
+  }
+
+  function seekToLiveHead(player) {
+    if (typeof player.seekToLiveHead === "function") return player.seekToLiveHead();
+    var progress = player.getProgressState && player.getProgressState();
+    if (progress && progress.seekableEnd > 0) player.seekTo(progress.seekableEnd, true);
+  }
+
   // Restores playback and rewinds any overskip to where the content left off or the start
+  // Livestreams jump to the live edge instead
   // Stays muted through the rewind and pauses AD_RESUME_DELAY_MS before unmuting and resuming
   function endAd(player, video) {
     var videoId = videoIdOf(player);
@@ -361,10 +403,16 @@
     var resumeAt = resumePoint && resumePoint.videoId === videoId ? resumePoint.time
       : videoStart.videoId === videoId ? videoStart.time : 0;
     var endTime = playerTime(player);
+    var live = isLive(player, video);
     try {
-      if (adActions.length && endTime > resumeAt + 1) {
-        player.seekTo(resumeAt, true);
-        adActions.push("rewind");
+      if (adActions.length) {
+        if (live) {
+          seekToLiveHead(player);
+          adActions.push("live-edge");
+        } else if (endTime > resumeAt + 1) {
+          player.seekTo(resumeAt, true);
+          adActions.push("rewind");
+        }
       }
     } catch (e) {}
     setTimeout(function finishSkip() {
@@ -379,7 +427,8 @@
       actions: adActions,
       playerTime: endTime,
       videoTime: video.currentTime,
-      resumeAt: resumeAt
+      resumeAt: resumeAt,
+      live: live
     });
   }
 

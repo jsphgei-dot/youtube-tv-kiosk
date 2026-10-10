@@ -69,6 +69,7 @@ function createKiosk(options = {}) {
     time: 0,
     videoId: "vid1",
     debugInfo: "SSAP, CONTENT",
+    live: false,
     seeks: [],
     qualities: [],
     loads: [],
@@ -81,10 +82,11 @@ function createKiosk(options = {}) {
     isConnected: true,
     children: [video],
     getAvailableQualityLevels: () => options.qualityLevels || ["hd2160", "hd1440", "hd1080", "hd720", "large"],
-    getVideoData: () => ({ video_id: state.videoId }),
+    getVideoData: () => ({ video_id: state.videoId, isLive: state.live }),
     getStatsForNerds: () => ({ debug_info: state.debugInfo, codecs: "vp09.00.51.08 (313)", resolution: "3840x2160" }),
     getCurrentTime: () => state.time,
     getProgressState: () => ({ duration: 600 }),
+    seekToLiveHead: () => state.seeks.push("live-edge"),
     seekTo: (t) => {
       state.seeks.push(t);
       state.time = t;

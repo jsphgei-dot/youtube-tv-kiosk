@@ -106,10 +106,25 @@ case "$MAX_QUALITY" in
     MAX_QUALITY=""
     ;;
 esac
+# SponsorBlock categories to skip as a comma separated list
+SPONSORBLOCK_CATEGORY="(sponsor|selfpromo|interaction|intro|outro|preview|hook|filler|music_offtopic)"
+SPONSORBLOCK_CATEGORIES="${YTKIOSK_SPONSORBLOCK_CATEGORIES:-sponsor}"
+if ! [[ "$SPONSORBLOCK_CATEGORIES" =~ ^$SPONSORBLOCK_CATEGORY(,$SPONSORBLOCK_CATEGORY)*$ ]]; then
+  echo "Warning: YTKIOSK_SPONSORBLOCK_CATEGORIES must be a comma separated list of SponsorBlock categories, using sponsor." >&2
+  SPONSORBLOCK_CATEGORIES=sponsor
+fi
+# Days a saved quality fallback lasts with 0 keeping it for good
+FALLBACK_DAYS="${YTKIOSK_FALLBACK_DAYS:-0}"
+if ! [[ "$FALLBACK_DAYS" =~ ^[0-9]+$ ]]; then
+  echo "Warning: YTKIOSK_FALLBACK_DAYS must be a whole number, using 0." >&2
+  FALLBACK_DAYS=0
+fi
 sed -e "s/__YTKIOSK_EXIT_TOKEN__/$EXIT_TOKEN/g" \
   -e "s/__YTKIOSK_DROPPED_FRAME_PERCENT__/$DROPPED_FRAME_PERCENT/g" \
   -e "s/__YTKIOSK_MAX_QUALITY__/$MAX_QUALITY/g" \
   -e "s/__YTKIOSK_REBUFFER_LIMIT__/$REBUFFER_LIMIT/g" \
+  -e "s/__YTKIOSK_SPONSORBLOCK_CATEGORIES__/$SPONSORBLOCK_CATEGORIES/g" \
+  -e "s/__YTKIOSK_FALLBACK_DAYS__/$FALLBACK_DAYS/g" \
   "$INJECT_SRC" > "$EXT_DIR/inject.js"
 
 if [ -f "$UBO_DIR/manifest.json" ]; then

@@ -3,8 +3,9 @@
 A controller friendly `youtube.com/tv` kiosk launched from Steam Big Picture. It runs Brave in kiosk mode with a small extension (`shared/inject.js`) that:
 
 * forces the best quality (or a maximum you set), falling back two steps for videos that error, stall, rebuffer or drop too many frames
-* skips ads (muted, rewinding any overshoot) and SponsorBlock sponsor segments
+* skips ads (muted, pressing Skip as soon as it appears, rewinding any overshoot or jumping back to the live edge on livestreams) and SponsorBlock segments
 * hides Shorts, dismisses "Are you still watching?", and hides an idle cursor
+* keeps the screen and system awake while it runs (`systemd-inhibit` on Linux, the Windows power request API on Windows)
 
 Each release has a zip per platform that includes uBlock Origin.
 
@@ -42,8 +43,47 @@ Set these in the Steam launch options. On Linux use `NAME=value %command%` (for 
 | `YTKIOSK_MAX_QUALITY` | `-MaxQuality` | best available | Highest quality to request: 2160, 1440, 1080, 720, 480 or 360. Use it if your connection can't keep up with 4K. Fallbacks step down from here. |
 | `YTKIOSK_DROPPED_FRAME_PERCENT` | `-DroppedFramePercent` | 20 | Drop to a lower quality when more than this percent of frames drop over 10 seconds. Raise it if playback looks fine to you. 0 turns it off. |
 | `YTKIOSK_REBUFFER_LIMIT` | `-RebufferLimit` | 3 | Drop to a lower quality after this many buffering pauses within a minute (pauses right after a seek or skip don't count). 0 turns it off. |
+| `YTKIOSK_FALLBACK_DAYS` | `-FallbackDays` | 0 | How many days a video remembers its lower fallback quality. 0 remembers it for good. See [Quality fallbacks](#quality-fallbacks). |
+| `YTKIOSK_SPONSORBLOCK_CATEGORIES` | `-SponsorBlockCategories` | `sponsor` | Which SponsorBlock segments to skip, as a comma separated list with no spaces. See [SponsorBlock categories](#sponsorblock-categories). |
 
 A video that stalls for 10 seconds or errors always falls back, whatever these are set to.
+
+Several settings go in one launch option line, separated by spaces:
+
+* Linux: `YTKIOSK_MAX_QUALITY=1080 YTKIOSK_SPONSORBLOCK_CATEGORIES=sponsor,selfpromo %command%`
+* Windows: `-MaxQuality 1080 -SponsorBlockCategories sponsor,selfpromo`
+
+A Linux value that isn't valid is ignored with a warning and the default is used. On Windows the launcher shows an error naming the bad setting and does not start.
+
+### Quality fallbacks
+
+When a video falls back to a lower quality, the kiosk saves that choice for the video, so it starts at the lower quality next time instead of failing again. Each video can fall back at most two steps.
+
+By default a saved fallback lasts for good. That suits a connection or machine that is always the cause. If problems come and go (a busy network, a video that was only slow on its first day), set a number of days instead. Once that many days have passed since the fallback, the video tries its full quality again, and falls back again if it still has trouble.
+
+* `YTKIOSK_FALLBACK_DAYS=7 %command%` (Linux) or `-FallbackDays 7` (Windows) retries full quality after a week.
+* Use whole days from 0 to 3650. 0, the default, means never expire.
+* Fallbacks saved before this setting existed count as saved on the first launch that uses it.
+
+On a livestream, a fallback reloads the stream at the live edge instead of where you were.
+
+### SponsorBlock categories
+
+Pick any of these, comma separated with no spaces:
+
+| Category | Skips |
+|---|---|
+| `sponsor` | Paid promotions |
+| `selfpromo` | Unpaid self promotion, merch, and shout outs |
+| `interaction` | Reminders to like, subscribe or follow |
+| `intro` | Intro animations and intermissions |
+| `outro` | End cards and credits |
+| `preview` | Recaps and previews of other parts of the video |
+| `hook` | Opening teasers and hooks |
+| `filler` | Tangents and jokes that aren't needed for the main content |
+| `music_offtopic` | Non music parts of music videos |
+
+For example, `YTKIOSK_SPONSORBLOCK_CATEGORIES=sponsor,selfpromo,interaction %command%` on Linux, or `-SponsorBlockCategories sponsor,selfpromo,interaction` on Windows.
 
 ## Development
 

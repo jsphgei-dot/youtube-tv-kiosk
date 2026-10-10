@@ -107,6 +107,20 @@ test("stitched ads are muted and overskip rewinds to the pre-ad position", () =>
   assert.equal(k.log("ad-end").length, 1);
 });
 
+test("ads on a livestream jump to the live edge instead of rewinding", () => {
+  const k = createKiosk();
+  k.state.live = true;
+  k.advance(1500);
+  playContent(k, 10);
+  k.state.debugInfo = "SSAP, AD";
+  k.video.emit("timeupdate");
+  k.advance(1000);
+  k.state.debugInfo = "SSAP, CONTENT";
+  k.advance(3000);
+  assert.equal(k.state.seeks.at(-1), "live-edge");
+  assert.equal(k.log("ad-end")[0].live, true);
+});
+
 test("back to back ads stay muted through the gap between them", () => {
   const k = createKiosk();
   k.advance(1500);
@@ -236,6 +250,44 @@ test("a video that needed a fallback starts at that quality on the next launch",
   other.state.videoId = "vid2";
   other.advance(1500);
   assert.equal(other.state.qualities.at(-1), "hd2160", "other videos are unaffected");
+});
+
+test("sponsorblock asks for the categories set in the launcher", async () => {
+  const categories = async (replace) => {
+    const k = createKiosk({ replace });
+    k.advance(1500);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    return JSON.parse(decodeURIComponent(k.state.fetches[0].split("categories=")[1]));
+  };
+  assert.deepEqual(await categories({ __YTKIOSK_SPONSORBLOCK_CATEGORIES__: "sponsor,selfpromo,intro" }), ["sponsor", "selfpromo", "intro"]);
+  assert.deepEqual(await categories({}), ["sponsor"]);
+});
+
+test("saved fallbacks expire after the set number of days and last for good by default", () => {
+  const store = { "ytkiosk-quality-caps": JSON.stringify({ vid1: { step: 0, at: -8 * 86400000 } }) };
+  const later = (days) => {
+    const k = createKiosk({ store, replace: days === null ? {} : { __YTKIOSK_FALLBACK_DAYS__: String(days) } });
+    k.advance(1500);
+    return k.state.qualities.at(-1);
+  };
+  assert.equal(later(7), "hd2160", "a fallback saved 8 days ago expired after 7 days");
+  assert.equal(later(30), "hd1080", "still saved within 30 days");
+  assert.equal(later(null), "hd1080", "kept for good without the setting");
+});
+
+test("older saved fallbacks are stamped once so they can expire", () => {
+  const k = createKiosk({ store: { "ytkiosk-quality-caps": JSON.stringify({ vid1: 0 }) } });
+  assert.deepEqual(JSON.parse(k.store["ytkiosk-quality-caps"]), { vid1: { step: 0, at: 0 } });
+});
+
+test("a fallback on a livestream reloads at the live edge", () => {
+  const k = createKiosk();
+  k.state.live = true;
+  k.advance(1500);
+  k.state.time = 3600;
+  k.video.emit("error");
+  assert.deepEqual(k.state.loads[0], ["vid1", undefined, "hd1080"]);
+  assert.equal(k.log("quality-fallback")[0].live, true);
 });
 
 test("saved quality caps are trimmed to the newest 200 videos", () => {
