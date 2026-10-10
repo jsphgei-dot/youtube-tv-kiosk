@@ -9,6 +9,8 @@ const { INJECT_PATH } = require("./harness");
 const ROOT = path.join(__dirname, "..");
 const LINUX = path.join(ROOT, "linux", "youtube-tv-kiosk.sh");
 const WINDOWS = path.join(ROOT, "windows", "youtube-tv-kiosk.ps1");
+const LINUX_ADLOG = path.join(ROOT, "linux", "youtube-tv-adlog");
+const WINDOWS_ADLOG = path.join(ROOT, "windows", "youtube-tv-adlog.ps1");
 
 function has(cmd) {
   return spawnSync("sh", ["-c", `command -v ${cmd}`]).status === 0;
@@ -45,10 +47,50 @@ test("linux extension files written by heredoc parse", () => {
   fs.rmSync(dir, { recursive: true });
 });
 
-test("windows launcher parses in powershell", { skip: !has("pwsh") && "pwsh not installed" }, () => {
+test("windows launcher and log reader parse in powershell", { skip: !has("pwsh") && "pwsh not installed" }, () => {
   const check =
     "$e = $null; [System.Management.Automation.Language.Parser]::ParseFile($args[0], [ref]$null, [ref]$e) | Out-Null; if ($e) { $e; exit 1 }";
-  execFileSync("pwsh", ["-NoProfile", "-Command", check, WINDOWS]);
+  for (const file of [WINDOWS, WINDOWS_ADLOG]) execFileSync("pwsh", ["-NoProfile", "-Command", check, file]);
+});
+
+// Writes a Brave local storage journal holding each log value as its own write in order
+function writeJournal(dir, values) {
+  const logKey = fs.readFileSync(INJECT_PATH, "utf8").match(/AD_LOG_KEY = "([^"]+)"/)[1];
+  const key = Buffer.from(`_https://www.youtube.com\x00\x01${logKey}`, "latin1");
+  const varint = (n) => {
+    const out = [];
+    for (; n >= 0x80; n >>>= 7) out.push((n & 0x7f) | 0x80);
+    out.push(n);
+    return Buffer.from(out);
+  };
+  const records = values.map((value, i) => {
+    const head = Buffer.alloc(12);
+    head.writeBigUInt64LE(BigInt(i + 1));
+    head.writeUInt32LE(1, 8);
+    const batch = Buffer.concat([head, Buffer.from([1]), varint(key.length), key, varint(value.length), value]);
+    const header = Buffer.alloc(7);
+    header.writeUInt16LE(batch.length, 4);
+    header[6] = 1;
+    return Buffer.concat([header, batch]);
+  });
+  const leveldb = path.join(dir, "Default", "Local Storage", "leveldb");
+  fs.mkdirSync(leveldb, { recursive: true });
+  fs.writeFileSync(path.join(leveldb, "000003.log"), Buffer.concat(records));
+}
+
+test("linux log reader prints the newest saved log", { skip: !has("python3") && "python3 not installed" }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ytkiosk-"));
+  const older = [{ type: "probe", at: "2026-01-01T00:00:00.000Z" }];
+  const newer = [...older, { type: "ad-start", videoId: "vid\u00b71", at: "2026-01-01T00:00:05.000Z" }];
+  writeJournal(dir, [
+    Buffer.concat([Buffer.from([1]), Buffer.from(JSON.stringify(older), "latin1")]),
+    Buffer.concat([Buffer.from([0]), Buffer.from(JSON.stringify(newer), "utf16le")]),
+  ]);
+  const out = execFileSync("python3", [LINUX_ADLOG, "--json", "-n", "0", "--profile", dir], { encoding: "utf8" });
+  assert.deepEqual(JSON.parse(out), newer);
+  const text = execFileSync("python3", [LINUX_ADLOG, "-n", "1", "--profile", dir], { encoding: "utf8" });
+  assert.match(text, /ad-start\s+videoId="vid\\u00b71"/);
+  fs.rmSync(dir, { recursive: true });
 });
 
 test("windows manifest here-string is valid json", () => {

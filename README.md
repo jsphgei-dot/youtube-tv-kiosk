@@ -12,7 +12,7 @@ Each release has a zip per platform that includes uBlock Origin.
 
 Needs the Brave and AntiMicroX flatpaks. `wmctrl` is optional (focuses the window on launch).
 
-1. Copy `youtube-tv-kiosk.sh` and `inject.js` to `~/.local/bin/`, and make the script executable.
+1. Copy `youtube-tv-kiosk.sh`, `youtube-tv-adlog` and `inject.js` to `~/.local/bin/`, and make both scripts executable.
 2. Copy `youtube-tv.gamecontroller.amgp` to your home folder.
 3. Copy `ublock-origin` to `~/.var/app/com.brave.Browser/data/ublock-origin`.
 4. Add the script to Steam as a non Steam game, with Steam Input set to "Forced Off".
@@ -53,7 +53,15 @@ Run `npm install` once. A pre-commit hook then runs `npm test` (syntax checks an
 
 * Keep the spoofed PS4 user agent stable. Switching TV identities on one Google account can get playback throttled.
 * Personal project. Ad blocking and user agent spoofing may conflict with YouTube's Terms of Service, so use at your own discretion. uBlock Origin is GPLv3 and ships with its license. SponsorBlock data comes from its public API.
-* Troubleshooting data (ads, codecs, errors, fallbacks) is logged to localStorage under `ytkiosk-adlog`.
+
+## Troubleshooting log
+
+The kiosk logs ads, skips, codecs, errors and fallbacks to its Brave profile (localStorage under `ytkiosk-adlog`). Each platform has a reader that prints the newest entries with local times. It works whether or not the kiosk is running, and it only reads the profile.
+
+* Linux: run `youtube-tv-adlog` (needs Python 3). `-n 100` shows the last 100 entries (`-n 0` shows all), `--json` prints the raw entries, and `--profile DIR` reads a different profile folder.
+* Windows: run `youtube-tv-adlog.cmd` from the extracted zip. `-Count 100` shows the last 100 entries (`-Count 0` shows all), `-Json` prints the raw entries, and `-ProfileDir DIR` reads a different profile folder.
+
+Brave writes the log a few seconds after each event, so the very last entry can lag slightly.
 
 ---
 

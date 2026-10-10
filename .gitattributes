@@ -3,3 +3,4 @@
 *.cmd text eol=crlf
 *.amgp text
 *.js text eol=lf
+linux/youtube-tv-adlog text eol=lf
