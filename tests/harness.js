@@ -131,6 +131,17 @@ function createKiosk(options = {}) {
 
   const window = {
     addEventListener: (type, fn) => (windowListeners[type] = windowListeners[type] || []).push(fn),
+    // Stands in for sponsorblock-bridge.js and its background lookup
+    postMessage: (data) => {
+      const deliver = (reply) => (windowListeners.message || []).forEach((fn) => fn({ source: window, data: reply }));
+      deliver(data);
+      if (!data || data.ytkiosk !== "sponsorblock-request") return;
+      state.fetches.push(
+        `https://sponsor.ajay.app/api/skipSegments/${data.prefix}?categories=${encodeURIComponent(JSON.stringify(data.categories))}`,
+      );
+      if (state.fetchResponse === null) return;
+      Promise.resolve().then(() => deliver({ ytkiosk: "sponsorblock-response", id: data.id, videos: state.fetchResponse }));
+    },
   };
   window.top = window;
 
@@ -144,11 +155,6 @@ function createKiosk(options = {}) {
     Element,
     MediaSource: { isTypeSupported: () => true },
     localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => (store[k] = String(v)) },
-    fetch: (url) => {
-      state.fetches.push(url);
-      if (state.fetchResponse === null) return new Promise(() => {});
-      return Promise.resolve({ ok: true, json: () => Promise.resolve(state.fetchResponse) });
-    },
     crypto: require("crypto").webcrypto,
     TextEncoder,
     KeyboardEvent: class {

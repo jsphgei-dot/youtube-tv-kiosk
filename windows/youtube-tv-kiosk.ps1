@@ -95,7 +95,8 @@ try {
 {
   "manifest_version": 3,
   "name": "Force YouTube Highest Quality + SponsorBlock + Ad Skip",
-  "version": "1.5",
+  "version": "1.6",
+  "host_permissions": ["https://sponsor.ajay.app/*"],
   "content_scripts": [
     {
       "matches": ["https://www.youtube.com/*"],
@@ -103,8 +104,15 @@ try {
       "run_at": "document_start",
       "world": "MAIN",
       "all_frames": true
+    },
+    {
+      "matches": ["https://www.youtube.com/*"],
+      "js": ["sponsorblock-bridge.js"],
+      "run_at": "document_start",
+      "all_frames": true
     }
-  ]
+  ],
+  "background": { "service_worker": "sponsorblock-background.js" }
 }
 '@
 
@@ -117,6 +125,11 @@ try {
     $droppedFrameSetting = $DroppedFramePercent.ToString([System.Globalization.CultureInfo]::InvariantCulture)
     $injectJs = $injectJs.Replace('__YTKIOSK_EXIT_TOKEN__', $ExitToken).Replace('__YTKIOSK_DROPPED_FRAME_PERCENT__', $droppedFrameSetting).Replace('__YTKIOSK_MAX_QUALITY__', "$MaxQuality").Replace('__YTKIOSK_REBUFFER_LIMIT__', "$RebufferLimit").Replace('__YTKIOSK_SPONSORBLOCK_CATEGORIES__', $SponsorBlockCategories.ToLowerInvariant()).Replace('__YTKIOSK_FALLBACK_DAYS__', "$FallbackDays")
     Write-Utf8NoBom (Join-Path $ExtDir 'inject.js') $injectJs
+
+    # SponsorBlock lookups run in the extension since the page policy blocks them in inject.js
+    foreach ($file in 'sponsorblock-bridge.js', 'sponsorblock-background.js') {
+        Copy-Item -LiteralPath (Join-Path (Split-Path -Parent $injectSource) $file) -Destination (Join-Path $ExtDir $file) -Force -ErrorAction Stop
+    }
 
     $extensions = $ExtDir
     if (Test-Path -LiteralPath (Join-Path $UBlockDir 'manifest.json')) {

@@ -122,6 +122,23 @@ test("both launchers load the shared inject.js and swap in the exit token", () =
   assert.ok(linux.indexOf("EXIT_TOKEN=") < linux.indexOf('cat > "$EXT_DIR/exit-bridge.js"'), "token defined before the bridge is written");
 });
 
+test("both launchers ship the sponsorblock bridge with permission to reach the api", () => {
+  const linux = fs.readFileSync(LINUX, "utf8");
+  const windows = fs.readFileSync(WINDOWS, "utf8").replace(/\r\n/g, "\n");
+  const manifests = [JSON.parse(heredoc(linux, "manifest.json")), JSON.parse(windows.match(/'manifest\.json'\) @'\n([\s\S]*?)\n'@/)[1])];
+  for (const manifest of manifests) {
+    assert.deepEqual(manifest.host_permissions, ["https://sponsor.ajay.app/*"]);
+    assert.ok(manifest.content_scripts.some((c) => c.js.includes("sponsorblock-bridge.js") && !c.world && c.all_frames));
+    assert.ok(manifest.background.service_worker);
+  }
+  assert.match(heredoc(linux, "background.js"), /importScripts\("sponsorblock-background\.js"\)/);
+  assert.equal(manifests[1].background.service_worker, "sponsorblock-background.js");
+  for (const file of ["sponsorblock-bridge.js", "sponsorblock-background.js"]) {
+    execFileSync(process.execPath, ["--check", path.join(ROOT, "shared", file)]);
+    assert.ok(linux.includes(file) && windows.includes(file), `${file} copied by both launchers`);
+  }
+});
+
 test("no inject.js copy is pasted back into a launcher", () => {
   for (const file of [LINUX, WINDOWS]) {
     assert.doesNotMatch(fs.readFileSync(file, "utf8"), /function findMoviePlayer/);

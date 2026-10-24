@@ -234,6 +234,17 @@ test("sponsorblock looks up a hash prefix and skips only the matching video's se
   k.state.time = 6;
   k.advance(1500);
   assert.deepEqual(k.state.seeks, [20]);
+  assert.equal(k.log("sponsorblock")[0].segments, 1);
+  assert.equal(k.log("sponsorblock-skip").length, 1);
+});
+
+test("sponsorblock goes through the extension bridge instead of fetching from the page", () => {
+  const k = createKiosk();
+  k.sandbox.fetch = () => {
+    throw new Error("the youtube.com/tv page policy blocks this");
+  };
+  k.advance(1500);
+  return new Promise((resolve) => setTimeout(resolve, 50)).then(() => assert.equal(k.state.fetches.length, 1));
 });
 
 test("a video that needed a fallback starts at that quality on the next launch", () => {

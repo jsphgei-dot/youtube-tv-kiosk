@@ -197,9 +197,29 @@
   // Categories come from the launcher setting as a comma separated list
   var SPONSORBLOCK_SETTING = "__YTKIOSK_SPONSORBLOCK_CATEGORIES__";
   var SPONSORBLOCK_CATEGORIES = /^[a-z_]+(,[a-z_]+)*$/.test(SPONSORBLOCK_SETTING) ? SPONSORBLOCK_SETTING.split(",") : ["sponsor"];
+  // The page policy blocks fetching the API from here so sponsorblock-bridge.js does the request
   var SPONSORBLOCK_PREFIX_LENGTH = 4;
   var sponsorSegments = [];
   var sponsorVideoId = null;
+  var sponsorRequests = {};
+  var sponsorRequestCount = 0;
+
+  window.addEventListener("message", function (event) {
+    var data = event.data;
+    if (event.source !== window || !data || data.ytkiosk !== "sponsorblock-response") return;
+    var resolve = sponsorRequests[data.id];
+    if (!resolve) return;
+    delete sponsorRequests[data.id];
+    resolve(data);
+  });
+
+  function requestSponsorSegments(prefix) {
+    return new Promise(function (resolve) {
+      var id = "sb" + (++sponsorRequestCount);
+      sponsorRequests[id] = resolve;
+      window.postMessage({ ytkiosk: "sponsorblock-request", id: id, prefix: prefix, categories: SPONSORBLOCK_CATEGORIES }, "*");
+    });
+  }
 
   function fetchSponsorSegments(videoId) {
     crypto.subtle.digest("SHA-256", new TextEncoder().encode(videoId))
@@ -207,14 +227,13 @@
         var hex = Array.prototype.map.call(new Uint8Array(hash), function (b) {
           return ("0" + b.toString(16)).slice(-2);
         }).join("");
-        return fetch("https://sponsor.ajay.app/api/skipSegments/" + hex.slice(0, SPONSORBLOCK_PREFIX_LENGTH) +
-          "?categories=" + encodeURIComponent(JSON.stringify(SPONSORBLOCK_CATEGORIES)));
+        return requestSponsorSegments(hex.slice(0, SPONSORBLOCK_PREFIX_LENGTH));
       })
-      .then(function (res) { return res.ok ? res.json() : []; })
-      .then(function (videos) {
+      .then(function (response) {
         if (videoId !== sponsorVideoId) return;
-        var match = (videos || []).filter(function (v) { return v.videoID === videoId; })[0];
+        var match = (response.videos || []).filter(function (v) { return v.videoID === videoId; })[0];
         sponsorSegments = match ? match.segments.map(function (entry) { return entry.segment; }) : [];
+        adLog({ type: "sponsorblock", videoId: videoId, segments: sponsorSegments.length, error: response.error });
       })
       .catch(function () { if (videoId === sponsorVideoId) sponsorSegments = []; });
   }
@@ -236,6 +255,7 @@
       var seg = sponsorSegments[i];
       if (t >= seg[0] && t < seg[1] - 0.25) {
         player.seekTo(seg[1], true);
+        adLog({ type: "sponsorblock-skip", videoId: videoId, from: t, to: seg[1] });
         break;
       }
     }

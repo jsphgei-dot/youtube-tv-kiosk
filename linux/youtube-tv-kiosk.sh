@@ -24,7 +24,7 @@ trap 'kill "$ANTIMICROX_PID" 2>/dev/null; flatpak kill io.github.antimicrox.anti
 # Clears singleton locks a killed run can leave behind so Brave reuses this profile
 rm -f "$PROFILE_DIR/SingletonLock" "$PROFILE_DIR/SingletonSocket" "$PROFILE_DIR/SingletonCookie"
 
-# Extension rebuilt on every launch from inject.js plus the Linux exit helpers
+# Extension rebuilt on every launch from inject.js, the SponsorBlock bridge and the Linux exit helpers
 # Lives under the Brave flatpak data dir because the sandbox cannot see other host paths
 EXT_DIR="$HOME/.var/app/com.brave.Browser/data/force-4k-ext"
 mkdir -p "$EXT_DIR"
@@ -45,13 +45,20 @@ cat > "$EXT_DIR/manifest.json" <<'EOF'
 {
   "manifest_version": 3,
   "name": "Force YouTube Highest Quality + SponsorBlock + Ad Skip",
-  "version": "1.5",
+  "version": "1.6",
+  "host_permissions": ["https://sponsor.ajay.app/*"],
   "content_scripts": [
     {
       "matches": ["https://www.youtube.com/*"],
       "js": ["inject.js"],
       "run_at": "document_start",
       "world": "MAIN",
+      "all_frames": true
+    },
+    {
+      "matches": ["https://www.youtube.com/*"],
+      "js": ["sponsorblock-bridge.js"],
+      "run_at": "document_start",
       "all_frames": true
     },
     {
@@ -77,6 +84,7 @@ var exitPoll = setInterval(function () {
 EOF
 
 cat > "$EXT_DIR/background.js" <<'EOF'
+importScripts("sponsorblock-background.js");
 chrome.runtime.onMessage.addListener(function (message) {
   if (message !== "ytkiosk-exit") return;
   chrome.windows.getAll(function (windows) {
@@ -126,6 +134,14 @@ sed -e "s/__YTKIOSK_EXIT_TOKEN__/$EXIT_TOKEN/g" \
   -e "s/__YTKIOSK_SPONSORBLOCK_CATEGORIES__/$SPONSORBLOCK_CATEGORIES/g" \
   -e "s/__YTKIOSK_FALLBACK_DAYS__/$FALLBACK_DAYS/g" \
   "$INJECT_SRC" > "$EXT_DIR/inject.js"
+
+# SponsorBlock lookups run in the extension since the page policy blocks them in inject.js
+for file in sponsorblock-bridge.js sponsorblock-background.js; do
+  if ! cp "$(dirname "$INJECT_SRC")/$file" "$EXT_DIR/$file"; then
+    echo "Error: $file not found next to inject.js" >&2
+    exit 1
+  fi
+done
 
 if [ -f "$UBO_DIR/manifest.json" ]; then
   LOAD_EXTS="$EXT_DIR,$UBO_DIR"

@@ -13,7 +13,7 @@ Each release has a zip per platform that includes uBlock Origin.
 
 Needs the Brave and AntiMicroX flatpaks. `wmctrl` is optional (focuses the window on launch).
 
-1. Copy `youtube-tv-kiosk.sh`, `youtube-tv-adlog` and `inject.js` to `~/.local/bin/`, and make both scripts executable.
+1. Copy `youtube-tv-kiosk.sh`, `youtube-tv-adlog`, `inject.js`, `sponsorblock-bridge.js` and `sponsorblock-background.js` to `~/.local/bin/`, and make both scripts executable.
 2. Copy `youtube-tv.gamecontroller.amgp` to your home folder.
 3. Copy `ublock-origin` to `~/.var/app/com.brave.Browser/data/ublock-origin`.
 4. Add the script to Steam as a non Steam game, with Steam Input set to "Forced Off".
