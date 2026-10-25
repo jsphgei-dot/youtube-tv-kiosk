@@ -1,7 +1,7 @@
 // Steam shortcut target for the YouTube TV kiosk. Steam's "Add a Non-Steam
 // Game" picker only accepts .exe files, so this tiny launcher runs
 // youtube-tv-kiosk.ps1 (next to it) with Windows PowerShell, hidden, passing
-// through any launch options (e.g. -AntiMicroX "C:\path\to\antimicrox.exe").
+// through any launch options (e.g. -NoAntiMicroX or -AntiMicroX "C:\path\to\antimicrox.exe").
 //
 // It waits for the script so Steam shows the game as running until the kiosk
 // closes, and puts the script (and so Brave, which it starts) in a job object

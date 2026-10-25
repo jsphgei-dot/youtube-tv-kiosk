@@ -20,11 +20,13 @@ Needs the Brave and AntiMicroX flatpaks. `wmctrl` is optional (focuses the windo
 
 ## Windows setup
 
-Needs Brave.
+Needs Brave and AntiMicroX (`winget install AntiMicroX.antimicrox`).
 
 1. Extract the zip anywhere.
 2. In Steam, add `youtube-tv-kiosk.exe` as a non Steam game.
-3. Give it a Steam Input layout that maps the controller to the arrow keys, Enter and Escape. Or, to use AntiMicroX, add `-AntiMicroX "C:\path\to\antimicrox.exe"` to the launch options and set Steam Input to "Forced Off".
+3. Set its Steam Input to "Forced Off".
+
+The launcher starts AntiMicroX with the included profile and stops it when the kiosk closes, the same as on Linux. It finds AntiMicroX in its usual install folders or on PATH. Pass `-AntiMicroX "C:\path\to\antimicrox.exe"` for another location, or `-NoAntiMicroX` to use a Steam Input layout that maps the controller to the arrow keys, Enter and Escape instead.
 
 The launcher source is in `launcher/` (rebuild with `build-launcher.cmd`). It is unsigned, so SmartScreen may warn the first time.
 

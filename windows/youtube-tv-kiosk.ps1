@@ -9,9 +9,14 @@ param(
     # Unpacked uBlock Origin release folder which catches TV interface ads Brave Shields misses
     [string]$UBlockDir,
 
-    # Optional: path to antimicrox.exe, for controller mapping outside Steam Input.
+    # antimicrox.exe, which maps the controller to keys while the kiosk runs. Found
+    # in its usual install folders or on PATH when not given, like the Linux launcher
+    # always starting it. Set Steam Input to Forced Off so it sees the controller.
     [string]$AntiMicroX,
     [string]$AntiMicroXProfile,
+
+    # Leaves AntiMicroX off, for a Steam Input layout that maps the keys instead
+    [switch]$NoAntiMicroX,
 
     # Percent of frames dropped over 10 seconds that triggers a quality fallback and 0 turns the check off
     [ValidateRange(0, 100)][double]$DroppedFramePercent = 20,
@@ -33,6 +38,16 @@ param(
 # the paths next to this script are filled in here instead.
 if (-not $UBlockDir) { $UBlockDir = Join-Path $PSScriptRoot 'ublock-origin' }
 if (-not $AntiMicroXProfile) { $AntiMicroXProfile = Join-Path $PSScriptRoot 'youtube-tv.gamecontroller.amgp' }
+if ($NoAntiMicroX) {
+    $AntiMicroX = $null
+} elseif (-not $AntiMicroX) {
+    $AntiMicroX = @(
+        (Join-Path $env:ProgramFiles 'AntiMicroX\bin\antimicrox.exe'),
+        (Join-Path ${env:ProgramFiles(x86)} 'AntiMicroX\bin\antimicrox.exe'),
+        (Join-Path $env:LOCALAPPDATA 'Programs\AntiMicroX\bin\antimicrox.exe'),
+        (Get-Command antimicrox.exe -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source)
+    ) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
+}
 
 $ErrorActionPreference = 'Stop'
 
