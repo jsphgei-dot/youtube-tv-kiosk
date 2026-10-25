@@ -127,7 +127,7 @@ try {
       "all_frames": true
     }
   ],
-  "background": { "service_worker": "sponsorblock-background.js" }
+  "background": { "service_worker": "__YTKIOSK_WORKER__" }
 }
 '@
 
@@ -145,6 +145,16 @@ try {
     foreach ($file in 'sponsorblock-bridge.js', 'sponsorblock-background.js') {
         Copy-Item -LiteralPath (Join-Path (Split-Path -Parent $injectSource) $file) -Destination (Join-Path $ExtDir $file) -Force -ErrorAction Stop
     }
+
+    # Brave keeps running a command line extension's first service worker even after a version bump
+    # so the worker is named after its contents and every change loads as a new worker
+    $workerJs = [System.IO.File]::ReadAllText((Join-Path $ExtDir 'sponsorblock-background.js'))
+    $workerHash = -join ([System.Security.Cryptography.SHA256]::Create().ComputeHash([System.Text.Encoding]::UTF8.GetBytes($workerJs)) | ForEach-Object { $_.ToString('x2') })
+    $worker = 'background-' + $workerHash.Substring(0, 12) + '.js'
+    Get-ChildItem -LiteralPath $ExtDir -Filter 'background-*.js' | Remove-Item -Force
+    Write-Utf8NoBom (Join-Path $ExtDir $worker) $workerJs
+    $manifestPath = Join-Path $ExtDir 'manifest.json'
+    Write-Utf8NoBom $manifestPath ([System.IO.File]::ReadAllText($manifestPath).Replace('__YTKIOSK_WORKER__', $worker))
 
     $extensions = $ExtDir
     if (Test-Path -LiteralPath (Join-Path $UBlockDir 'manifest.json')) {

@@ -67,7 +67,7 @@ cat > "$EXT_DIR/manifest.json" <<'EOF'
       "run_at": "document_start"
     }
   ],
-  "background": { "service_worker": "background.js" }
+  "background": { "service_worker": "__YTKIOSK_WORKER__" }
 }
 EOF
 
@@ -142,6 +142,13 @@ for file in sponsorblock-bridge.js sponsorblock-background.js; do
     exit 1
   fi
 done
+
+# Brave keeps running a command line extension's first service worker even after a version bump
+# so the worker is named after its contents and every change loads as a new worker
+WORKER="background-$(cat "$EXT_DIR/background.js" "$EXT_DIR/sponsorblock-background.js" | sha256sum | cut -c1-12).js"
+rm -f "$EXT_DIR"/background-*.js
+mv "$EXT_DIR/background.js" "$EXT_DIR/$WORKER"
+sed -i "s/__YTKIOSK_WORKER__/$WORKER/" "$EXT_DIR/manifest.json"
 
 if [ -f "$UBO_DIR/manifest.json" ]; then
   LOAD_EXTS="$EXT_DIR,$UBO_DIR"
