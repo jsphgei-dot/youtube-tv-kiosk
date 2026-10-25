@@ -132,7 +132,12 @@ test("both launchers ship the sponsorblock bridge with permission to reach the a
     assert.ok(manifest.background.service_worker);
   }
   assert.match(heredoc(linux, "background.js"), /importScripts\("sponsorblock-background\.js"\)/);
-  assert.equal(manifests[1].background.service_worker, "sponsorblock-background.js");
+  // Brave keeps a command line extension's first worker, so both launchers name it after its contents
+  for (const manifest of manifests) assert.equal(manifest.background.service_worker, "__YTKIOSK_WORKER__");
+  assert.match(linux, /WORKER="background-\$\(cat "\$EXT_DIR\/background\.js" "\$EXT_DIR\/sponsorblock-background\.js" \| sha256sum/);
+  assert.match(linux, /sed -i "s\/__YTKIOSK_WORKER__\/\$WORKER\/" "\$EXT_DIR\/manifest\.json"/);
+  assert.match(windows, /\$worker = 'background-' \+ \$workerHash\.Substring\(0, 12\) \+ '\.js'/);
+  assert.match(windows, /Replace\('__YTKIOSK_WORKER__', \$worker\)/);
   for (const file of ["sponsorblock-bridge.js", "sponsorblock-background.js"]) {
     execFileSync(process.execPath, ["--check", path.join(ROOT, "shared", file)]);
     assert.ok(linux.includes(file) && windows.includes(file), `${file} copied by both launchers`);
