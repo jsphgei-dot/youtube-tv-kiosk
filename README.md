@@ -91,6 +91,8 @@ For example, `YTKIOSK_SPONSORBLOCK_CATEGORIES=sponsor,selfpromo,interaction %com
 
 Run `npm install` once. A pre-commit hook then runs `npm test` (syntax checks and simulation tests of `inject.js`) and blocks `.env` files.
 
+To release, push to main, write the changes into a notes file and run `python tools/release.py v1.7 --notes notes.md` (add `--dry-run` to only build). It needs git, npm and a logged in `gh`, and runs on Windows so it can build the launcher exe. It checks that main is pushed and clean, runs the tests, builds both zips (uBlock Origin comes from `ublock-origin/` or else from the last release), adds the uBlock Origin version and SHA256 lines to the notes, publishes, and checks the uploaded zips against the build.
+
 ## Notes
 
 * Keep the spoofed PS4 user agent stable. Switching TV identities on one Google account can get playback throttled.
