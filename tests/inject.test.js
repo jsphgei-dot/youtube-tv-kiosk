@@ -13,6 +13,13 @@ function playContent(k, seconds) {
   }
 }
 
+// Waits out the reload grace period while paused so the wait itself does not count as a stall
+function passReloadGrace(k) {
+  k.video.paused = true;
+  k.advance(5000);
+  k.video.paused = false;
+}
+
 // Advances in small steps until an entry of the given type is logged
 function waitForLog(k, type, maxMs = 3000) {
   for (let waited = 0; waited < maxMs; waited += 50) {
@@ -162,7 +169,7 @@ test("a skip label is not pressed when no ad is playing", () => {
   assert.equal(label.parentElement.dispatched, undefined);
 });
 
-test("playback errors step quality down to 1080p then 720p and then stop", () => {
+test("decode errors step quality down to 1080p then 720p and then stop", () => {
   const k = createKiosk();
   k.advance(1500);
   k.state.time = 42;
@@ -170,14 +177,18 @@ test("playback errors step quality down to 1080p then 720p and then stop", () =>
   k.video.emit("error");
   assert.deepEqual(k.state.loads[0], ["vid1", 42, "hd1080"]);
   k.video.emit("error");
+  assert.equal(k.state.loads.length, 1, "a second error right after the reload belongs to the old load");
+  passReloadGrace(k);
+  k.video.emit("error");
   assert.deepEqual(k.state.loads[1], ["vid1", 42, "hd720"]);
+  passReloadGrace(k);
   k.video.emit("error");
   assert.equal(k.state.loads.length, 2);
   k.advance(1500);
   assert.equal(k.state.qualities.at(-1), "hd720");
 });
 
-test("a stalled video steps down but a paused one does not", () => {
+test("a stalled video is retried at the same quality and then steps down but a paused one is not", () => {
   const k = createKiosk();
   k.advance(1500);
   k.video.paused = true;
@@ -185,8 +196,13 @@ test("a stalled video steps down but a paused one does not", () => {
   assert.equal(k.state.loads.length, 0);
   k.video.paused = false;
   k.advance(12000);
-  assert.equal(k.state.loads.length, 1);
+  assert.deepEqual(k.state.loads, [["vid1", 0, undefined]]);
+  assert.equal(k.log("retry")[0].reason, "stall");
+  assert.equal(k.log("quality-fallback").length, 0);
+  k.advance(12000);
+  assert.equal(k.state.loads.length, 2);
   assert.equal(k.log("quality-fallback")[0].reason, "stall");
+  assert.equal(k.state.loads[1][2], "hd1080");
 });
 
 test("the shorts shelf is hidden but the shorts nav entry is not", () => {
@@ -250,11 +266,14 @@ test("sponsorblock goes through the extension bridge instead of fetching from th
 test("a video that needed a fallback starts at that quality on the next launch", () => {
   const first = createKiosk();
   first.advance(1500);
+  first.video.error = { code: 3 };
   first.video.emit("error");
+  passReloadGrace(first);
   first.video.emit("error");
   const second = createKiosk({ store: first.store });
   second.advance(1500);
   assert.equal(second.state.qualities.at(-1), "hd720");
+  second.video.error = { code: 3 };
   second.video.emit("error");
   assert.equal(second.state.loads.length, 0, "already at the lowest fallback");
   const other = createKiosk({ store: first.store });
@@ -274,16 +293,18 @@ test("sponsorblock asks for the categories set in the launcher", async () => {
   assert.deepEqual(await categories({}), ["sponsor"]);
 });
 
-test("saved fallbacks expire after the set number of days and last for good by default", () => {
-  const store = { "ytkiosk-quality-caps": JSON.stringify({ vid1: { step: 0, at: -8 * 86400000 } }) };
-  const later = (days) => {
-    const k = createKiosk({ store, replace: days === null ? {} : { __YTKIOSK_FALLBACK_DAYS__: String(days) } });
+test("saved fallbacks expire after the set number of days, a day by default, and 0 keeps them for good", () => {
+  const savedDaysAgo = (age) => ({ "ytkiosk-quality-caps": JSON.stringify({ vid1: { step: 0, at: -age * 86400000 } }) });
+  const later = (days, age = 8) => {
+    const k = createKiosk({ store: savedDaysAgo(age), replace: days === null ? {} : { __YTKIOSK_FALLBACK_DAYS__: String(days) } });
     k.advance(1500);
     return k.state.qualities.at(-1);
   };
   assert.equal(later(7), "hd2160", "a fallback saved 8 days ago expired after 7 days");
   assert.equal(later(30), "hd1080", "still saved within 30 days");
-  assert.equal(later(null), "hd1080", "kept for good without the setting");
+  assert.equal(later(0), "hd1080", "kept for good with 0");
+  assert.equal(later(null, 2), "hd2160", "expired after a day without the setting");
+  assert.equal(later(null, 0.5), "hd1080", "still saved on the same day without the setting");
 });
 
 test("older saved fallbacks are stamped once so they can expire", () => {
@@ -296,6 +317,7 @@ test("a fallback on a livestream reloads at the live edge", () => {
   k.state.live = true;
   k.advance(1500);
   k.state.time = 3600;
+  k.video.error = { code: 3 };
   k.video.emit("error");
   assert.deepEqual(k.state.loads[0], ["vid1", undefined, "hd1080"]);
   assert.equal(k.log("quality-fallback")[0].live, true);
@@ -306,6 +328,7 @@ test("saved quality caps are trimmed to the newest 200 videos", () => {
   for (let i = 0; i < 200; i++) caps[`old${String(i).padStart(8, "0")}`] = 0;
   const k = createKiosk({ store: { "ytkiosk-quality-caps": JSON.stringify(caps) } });
   k.advance(1500);
+  k.video.error = { code: 3 };
   k.video.emit("error");
   const saved = JSON.parse(k.store["ytkiosk-quality-caps"]);
   const ids = Object.keys(saved);
@@ -428,8 +451,10 @@ test("a max quality setting caps playback and fallbacks step down from it", () =
   const k = createKiosk({ replace: { __YTKIOSK_MAX_QUALITY__: "1080" } });
   k.advance(1500);
   assert.equal(k.state.qualities.at(-1), "hd1080", "capped even though 4k is available");
+  k.video.error = { code: 3 };
   k.video.emit("error");
   assert.deepEqual(k.state.loads[0].slice(2), ["hd720"]);
+  passReloadGrace(k);
   k.video.emit("error");
   assert.deepEqual(k.state.loads[1].slice(2), ["large"]);
 });
@@ -475,4 +500,58 @@ test("a rebuffer limit of 0 turns rebuffering detection off", () => {
     k.video.emit("waiting");
   }
   assert.equal(k.state.loads.length, 0);
+});
+
+test("the quality range lets the player drop to the lowest fallback by itself instead of locking it", () => {
+  const k = createKiosk();
+  k.advance(1500);
+  assert.deepEqual(k.state.ranges.at(-1), ["hd720", "hd2160"]);
+  assert.ok(!k.state.qualities.includes(undefined));
+  const capped = createKiosk({ replace: { __YTKIOSK_MAX_QUALITY__: "720" } });
+  capped.advance(1500);
+  assert.deepEqual(capped.state.ranges.at(-1), ["medium", "hd720"], "the floor follows the max quality setting");
+  const lowest = createKiosk({ store: { "ytkiosk-quality-caps": JSON.stringify({ vid1: { step: 1, at: 0 } }) } });
+  lowest.advance(1500);
+  assert.deepEqual(lowest.state.ranges.at(-1), ["hd720", "hd720"], "the last fallback is the floor itself");
+});
+
+test("network errors are retried once at the same quality before stepping down", () => {
+  const k = createKiosk();
+  k.advance(1500);
+  k.state.time = 12;
+  k.video.error = { code: 2, message: "network" };
+  k.video.emit("error");
+  assert.deepEqual(k.state.loads, [["vid1", 12, undefined]]);
+  assert.equal(k.log("retry")[0].reason, "error 2");
+  assert.equal(k.store["ytkiosk-quality-caps"], undefined, "a retry saves no fallback");
+  passReloadGrace(k);
+  k.video.emit("error");
+  assert.deepEqual(k.state.loads[1], ["vid1", 12, "hd1080"]);
+});
+
+test("a player error is logged with its details, retried and then stepped down", () => {
+  const k = createKiosk();
+  k.advance(1500);
+  k.player.emit("onDetailedError", { errorCode: "fmt.unplayable", errorDetail: "1", message: "Something went wrong" });
+  k.state.playerError = true;
+  k.advance(1500);
+  assert.equal(k.log("player-error").length, 1, "the error state seen right after the event is the same error");
+  assert.deepEqual(k.log("player-error")[0], { type: "player-error", videoId: "vid1", code: "fmt.unplayable", detail: "1", message: "Something went wrong", at: k.log("player-error")[0].at });
+  assert.equal(k.state.loads.length, 1);
+  assert.equal(k.log("retry")[0].reason, "player error fmt.unplayable");
+  k.state.playerError = false;
+  passReloadGrace(k);
+  k.state.playerError = true;
+  k.advance(1500);
+  assert.equal(k.log("player-error").length, 2);
+  assert.equal(k.state.loads[1][2], "hd1080");
+});
+
+test("a player error state without an event is still caught", () => {
+  const k = createKiosk();
+  k.advance(1500);
+  k.state.playerError = true;
+  k.advance(1500);
+  assert.equal(k.log("player-error")[0].code, undefined);
+  assert.equal(k.log("retry")[0].reason, "player error unknown");
 });

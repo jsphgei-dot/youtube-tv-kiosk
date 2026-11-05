@@ -122,10 +122,10 @@ if ! [[ "$SPONSORBLOCK_CATEGORIES" =~ ^$SPONSORBLOCK_CATEGORY(,$SPONSORBLOCK_CAT
   SPONSORBLOCK_CATEGORIES=sponsor
 fi
 # Days a saved quality fallback lasts with 0 keeping it for good
-FALLBACK_DAYS="${YTKIOSK_FALLBACK_DAYS:-0}"
+FALLBACK_DAYS="${YTKIOSK_FALLBACK_DAYS:-1}"
 if ! [[ "$FALLBACK_DAYS" =~ ^[0-9]+$ ]]; then
-  echo "Warning: YTKIOSK_FALLBACK_DAYS must be a whole number, using 0." >&2
-  FALLBACK_DAYS=0
+  echo "Warning: YTKIOSK_FALLBACK_DAYS must be a whole number, using 1." >&2
+  FALLBACK_DAYS=1
 fi
 sed -e "s/__YTKIOSK_EXIT_TOKEN__/$EXIT_TOKEN/g" \
   -e "s/__YTKIOSK_DROPPED_FRAME_PERCENT__/$DROPPED_FRAME_PERCENT/g" \

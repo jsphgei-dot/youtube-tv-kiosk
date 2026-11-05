@@ -31,7 +31,7 @@ param(
     [ValidateScript({ -not ($_ -split ',' | Where-Object { $_ -notin 'sponsor', 'selfpromo', 'interaction', 'intro', 'outro', 'preview', 'hook', 'filler', 'music_offtopic' }) })][string]$SponsorBlockCategories = 'sponsor',
 
     # Days a saved quality fallback lasts and 0 keeps it for good
-    [ValidateRange(0, 3650)][int]$FallbackDays = 0
+    [ValidateRange(0, 3650)][int]$FallbackDays = 1
 )
 
 # Windows PowerShell 5.1 leaves $PSScriptRoot empty inside param() defaults, so

@@ -29,8 +29,8 @@ class FakeElement {
   addEventListener(type, fn) {
     (this.listeners[type] = this.listeners[type] || []).push(fn);
   }
-  emit(type) {
-    (this.listeners[type] || []).forEach((fn) => fn());
+  emit(type, arg) {
+    (this.listeners[type] || []).forEach((fn) => fn(arg));
   }
   querySelector() {
     return null;
@@ -72,7 +72,9 @@ function createKiosk(options = {}) {
     live: false,
     seeks: [],
     qualities: [],
+    ranges: [],
     loads: [],
+    playerError: false,
     fetches: [],
     fetchResponse: null,
     frames: { total: 0, dropped: 0 },
@@ -92,7 +94,12 @@ function createKiosk(options = {}) {
       state.time = t;
     },
     setPlaybackQuality: (q) => state.qualities.push(q),
-    setPlaybackQualityRange: () => {},
+    // Records the range and its top as the quality in use
+    setPlaybackQualityRange: (min, max) => {
+      state.ranges.push([min, max]);
+      state.qualities.push(max);
+    },
+    getPlayerStateObject: () => ({ isError: state.playerError }),
     loadVideoById: (id, t, q) => state.loads.push([id, t, q]),
     pauseVideo: () => (video.paused = true),
     playVideo: () => (video.paused = false),

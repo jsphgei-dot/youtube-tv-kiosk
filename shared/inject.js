@@ -48,6 +48,15 @@
   var QUALITY_FALLBACKS = ["hd1080", "hd720", "large", "medium"].filter(function (q) {
     return !MAX_QUALITY || QUALITY_ORDER.indexOf(q) > QUALITY_ORDER.indexOf(MAX_QUALITY);
   }).slice(0, 2);
+  // Lowest quality the player may switch down to by itself
+  // A range with the same top and bottom locks the player and stops it from recovering on its own
+  var QUALITY_FLOOR = QUALITY_FALLBACKS[QUALITY_FALLBACKS.length - 1] || null;
+  // Failures within this long after a reload belong to the old load and are ignored
+  var RELOAD_GRACE_MS = 5000;
+  var lastReloadAt = -Infinity;
+  // Videos already reloaded once at the same quality this session
+  var retriedVideos = {};
+  var playerErrorShown = false;
   // Rebuffers within REBUFFER_WINDOW_MS that trigger a fallback from the launcher setting and 0 turns the check off
   var REBUFFER_SETTING = "__YTKIOSK_REBUFFER_LIMIT__";
   var REBUFFER_LIMIT = /^\d+$/.test(REBUFFER_SETTING) ? Number(REBUFFER_SETTING) : 3;
@@ -58,8 +67,9 @@
   var QUALITY_CAPS_KEY = "ytkiosk-quality-caps";
   var QUALITY_CAPS_MAX = 200;
   // Days a saved fallback lasts from the launcher setting and 0 keeps it for good
+  // Defaults to a day since startup failures on a video usually clear up on YouTube's side
   var FALLBACK_DAYS_SETTING = "__YTKIOSK_FALLBACK_DAYS__";
-  var FALLBACK_DAYS = /^\d+$/.test(FALLBACK_DAYS_SETTING) ? Number(FALLBACK_DAYS_SETTING) : 0;
+  var FALLBACK_DAYS = /^\d+$/.test(FALLBACK_DAYS_SETTING) ? Number(FALLBACK_DAYS_SETTING) : 1;
   var DAY_MS = 86400000;
   var STALL_MS = 10000;
   // Percent of frames dropped over DROPPED_FRAME_WINDOW_MS that triggers a fallback
@@ -118,40 +128,90 @@
       var cap = qualityCap(player) || MAX_QUALITY;
       var allowed = cap ? QUALITY_ORDER.slice(QUALITY_ORDER.indexOf(cap)) : QUALITY_ORDER;
       var best = allowed.filter(function (q) { return available.indexOf(q) !== -1; })[0] || cap || "hd2160";
-      if (typeof player.setPlaybackQualityRange === "function") {
-        player.setPlaybackQualityRange(best, best);
-      }
-      player.setPlaybackQuality(best);
+      var floor = QUALITY_FLOOR && QUALITY_ORDER.indexOf(QUALITY_FLOOR) > QUALITY_ORDER.indexOf(best) ? QUALITY_FLOOR : best;
+      // setPlaybackQualityRange takes the lowest quality first
+      // setPlaybackQuality is only a fallback since it sets both ends and locks the range again
+      if (typeof player.setPlaybackQualityRange === "function") player.setPlaybackQualityRange(floor, best);
+      else player.setPlaybackQuality(best);
     } catch (e) {}
   }
 
-  // Lowers this video's quality cap one step and reloads it at the same position or the live edge
+  function reloadedRecently() {
+    return Date.now() - lastReloadAt < RELOAD_GRACE_MS;
+  }
+
+  // Reloads the video at the same position or the live edge and returns where it resumed
+  function reloadVideo(player, videoId, quality) {
+    var live = isLive(player, videoOf(player));
+    var resumeAt = live ? undefined : playerTime(player) || 0;
+    lastReloadAt = Date.now();
+    try {
+      if (typeof player.loadVideoById === "function") player.loadVideoById(videoId, resumeAt, quality);
+    } catch (e) {}
+    return { position: resumeAt, live: live };
+  }
+
+  // Lowers this video's quality cap one step and reloads it
   function stepDownQuality(player, reason) {
     var videoId = videoIdOf(player);
-    if (!videoId || adActive) return;
+    if (!videoId || adActive || reloadedRecently()) return;
     var saved = savedStep(videoId);
     var step = saved === undefined ? 0 : saved + 1;
     if (step >= QUALITY_FALLBACKS.length) return;
     saveQualityCap(videoId, step);
     var quality = QUALITY_FALLBACKS[step];
-    var live = isLive(player, videoOf(player));
-    var resumeAt = live ? undefined : playerTime(player) || 0;
-    adLog({ type: "quality-fallback", videoId: videoId, quality: quality, reason: reason, position: resumeAt, live: live });
     forceHighestQuality(player);
-    try {
-      if (typeof player.loadVideoById === "function") player.loadVideoById(videoId, resumeAt, quality);
-    } catch (e) {}
+    var at = reloadVideo(player, videoId, quality);
+    adLog({ type: "quality-fallback", videoId: videoId, quality: quality, reason: reason, position: at.position, live: at.live });
   }
 
-  // Steps quality down when a playing video makes no progress for STALL_MS
+  // Reloads a failed video once at the same quality since failures at startup are often temporary
+  // and only steps quality down when it fails again
+  function recoverPlayback(player, reason) {
+    var videoId = videoIdOf(player);
+    if (!videoId || adActive || reloadedRecently()) return;
+    if (retriedVideos[videoId]) return stepDownQuality(player, reason);
+    retriedVideos[videoId] = true;
+    var at = reloadVideo(player, videoId);
+    adLog({ type: "retry", videoId: videoId, reason: reason, position: at.position, live: at.live });
+  }
+
+  // Retries then steps down when a playing video makes no progress for STALL_MS
   function checkStall(player, video) {
     if (adActive || video.paused || video.ended || video.currentTime !== lastProgressTime) {
       lastProgressTime = video.currentTime;
       lastProgressAt = Date.now();
     } else if (Date.now() - lastProgressAt >= STALL_MS) {
       lastProgressAt = Date.now();
-      stepDownQuality(player, "stall");
+      recoverPlayback(player, "stall");
     }
+  }
+
+  function playerState(player) {
+    try { return (player.getPlayerStateObject && player.getPlayerStateObject()) || {}; } catch (e) { return {}; }
+  }
+
+  // Errors like Something went wrong stop the player without an error on the video element
+  // so the player's detailed error event and its error state are both watched
+  function onPlayerError(player, detail) {
+    if (playerErrorShown) return;
+    playerErrorShown = true;
+    detail = detail || {};
+    adLog({ type: "player-error", videoId: videoIdOf(player), code: detail.errorCode, detail: detail.errorDetail, message: detail.message });
+    recoverPlayback(player, "player error " + (detail.errorCode || "unknown"));
+  }
+
+  function watchPlayer(player) {
+    if (player.ytkioskWatched) return;
+    player.ytkioskWatched = true;
+    try {
+      player.addEventListener("onDetailedError", function (detail) { onPlayerError(player, detail); });
+    } catch (e) {}
+  }
+
+  function checkPlayerError(player) {
+    if (playerState(player).isError) onPlayerError(player, null);
+    else playerErrorShown = false;
   }
 
   // Steps quality down when too many frames drop while a video plays
@@ -355,6 +415,9 @@
 
   // Samples the content position and catches stream ads on every timeupdate
   // Also re-mutes during ads and steps quality down on errors or REBUFFER_LIMIT rebuffers in REBUFFER_WINDOW_MS
+  // Decode and unsupported format errors step down at once and other errors get one retry first
+  var MEDIA_ERR_DECODE = 3;
+  var MEDIA_ERR_SRC_NOT_SUPPORTED = 4;
   function watchVideo(video) {
     if (video.ytkioskWatched) return;
     video.ytkioskWatched = true;
@@ -362,7 +425,9 @@
       var error = video.error || {};
       var player = findMoviePlayer();
       adLog({ type: "video-error", code: error.code, message: error.message, videoId: player && videoIdOf(player) });
-      if (player) stepDownQuality(player, "error " + error.code);
+      if (!player) return;
+      if (error.code === MEDIA_ERR_DECODE || error.code === MEDIA_ERR_SRC_NOT_SUPPORTED) stepDownQuality(player, "error " + error.code);
+      else recoverPlayback(player, "error " + error.code);
     });
     ["seeking", "loadstart", "emptied"].forEach(function (type) {
       video.addEventListener(type, function () { lastJumpAt = Date.now(); });
@@ -641,9 +706,11 @@
   setInterval(function () {
     var player = findMoviePlayer();
     if (!player) return;
+    watchPlayer(player);
     forceHighestQuality(player);
     logPlaybackCodec(player);
     skipSponsorSegments(player);
+    checkPlayerError(player);
     var video = videoOf(player);
     if (!video) return;
     checkStall(player, video);
