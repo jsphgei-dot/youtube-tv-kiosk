@@ -1,0 +1,72 @@
+[
+  {
+    "id": 1,
+    "priority": 1,
+    "action": {
+      "type": "modifyHeaders",
+      "requestHeaders": [
+        {
+          "header": "sec-ch-ua",
+          "operation": "remove"
+        },
+        {
+          "header": "sec-ch-ua-mobile",
+          "operation": "remove"
+        },
+        {
+          "header": "sec-ch-ua-platform",
+          "operation": "remove"
+        },
+        {
+          "header": "sec-ch-ua-platform-version",
+          "operation": "remove"
+        },
+        {
+          "header": "sec-ch-ua-full-version",
+          "operation": "remove"
+        },
+        {
+          "header": "sec-ch-ua-full-version-list",
+          "operation": "remove"
+        },
+        {
+          "header": "sec-ch-ua-arch",
+          "operation": "remove"
+        },
+        {
+          "header": "sec-ch-ua-bitness",
+          "operation": "remove"
+        },
+        {
+          "header": "sec-ch-ua-model",
+          "operation": "remove"
+        },
+        {
+          "header": "sec-ch-ua-wow64",
+          "operation": "remove"
+        },
+        {
+          "header": "sec-ch-ua-form-factors",
+          "operation": "remove"
+        }
+      ]
+    },
+    "condition": {
+      "resourceTypes": [
+        "main_frame",
+        "sub_frame",
+        "stylesheet",
+        "script",
+        "image",
+        "font",
+        "object",
+        "xmlhttprequest",
+        "ping",
+        "csp_report",
+        "media",
+        "websocket",
+        "other"
+      ]
+    }
+  }
+]

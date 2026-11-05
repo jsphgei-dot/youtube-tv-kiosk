@@ -127,14 +127,14 @@ test("both launchers ship the sponsorblock bridge with permission to reach the a
   const windows = fs.readFileSync(WINDOWS, "utf8").replace(/\r\n/g, "\n");
   const manifests = [JSON.parse(heredoc(linux, "manifest.json")), JSON.parse(windows.match(/'manifest\.json'\) @'\n([\s\S]*?)\n'@/)[1])];
   for (const manifest of manifests) {
-    assert.deepEqual(manifest.host_permissions, ["https://sponsor.ajay.app/*"]);
+    assert.ok(manifest.host_permissions.includes("https://sponsor.ajay.app/*"));
     assert.ok(manifest.content_scripts.some((c) => c.js.includes("sponsorblock-bridge.js") && !c.world && c.all_frames));
     assert.ok(manifest.background.service_worker);
   }
-  assert.match(heredoc(linux, "background.js"), /importScripts\("sponsorblock-background\.js"\)/);
+  assert.match(heredoc(linux, "background.js"), /importScripts\("sponsorblock-background\.js", "client-hints\.js"\)/);
   // Brave keeps a command line extension's first worker, so both launchers name it after its contents
   for (const manifest of manifests) assert.equal(manifest.background.service_worker, "__YTKIOSK_WORKER__");
-  assert.match(linux, /WORKER="background-\$\(cat "\$EXT_DIR\/background\.js" "\$EXT_DIR\/sponsorblock-background\.js" \| sha256sum/);
+  assert.match(linux, /WORKER="background-\$\(cat "\$EXT_DIR\/background\.js" "\$EXT_DIR\/sponsorblock-background\.js" "\$EXT_DIR\/client-hints\.js" \| sha256sum/);
   assert.match(linux, /sed -i "s\/__YTKIOSK_WORKER__\/\$WORKER\/" "\$EXT_DIR\/manifest\.json"/);
   assert.match(windows, /\$worker = 'background-' \+ \$workerHash\.Substring\(0, 12\) \+ '\.js'/);
   assert.match(windows, /Replace\('__YTKIOSK_WORKER__', \$worker\)/);
@@ -148,4 +148,27 @@ test("no inject.js copy is pasted back into a launcher", () => {
   for (const file of [LINUX, WINDOWS]) {
     assert.doesNotMatch(fs.readFileSync(file, "utf8"), /function findMoviePlayer/);
   }
+});
+
+test("both launchers ship the client hints script and the rules that strip hint headers", () => {
+  const linux = fs.readFileSync(LINUX, "utf8");
+  const windows = fs.readFileSync(WINDOWS, "utf8").replace(/\r\n/g, "\n");
+  const manifests = [JSON.parse(heredoc(linux, "manifest.json")), JSON.parse(windows.match(/'manifest\.json'\) @'\n([\s\S]*?)\n'@/)[1])];
+  for (const manifest of manifests) {
+    assert.ok(manifest.permissions.includes("declarativeNetRequest"));
+    assert.ok(manifest.host_permissions.includes("<all_urls>"), "header rules need host access");
+    assert.deepEqual(manifest.declarative_net_request.rule_resources, [{ id: "client-hints", enabled: true, path: "client-hints-rules.json" }]);
+    const main = manifest.content_scripts.find((c) => c.world === "MAIN");
+    assert.deepEqual(main.js, ["client-hints.js", "inject.js"], "hints are fixed before the page script runs");
+  }
+  for (const file of ["client-hints.js", "client-hints-rules.json"]) {
+    assert.ok(linux.includes(file) && windows.includes(file), `${file} copied by both launchers`);
+  }
+  assert.match(windows, /'sponsorblock-background\.js'\)\) \+ "`n" \+ \[System\.IO\.File\]::ReadAllText\(\(Join-Path \$ExtDir 'client-hints\.js'\)\)/);
+  const rules = JSON.parse(fs.readFileSync(path.join(ROOT, "shared", "client-hints-rules.json"), "utf8"));
+  const removed = rules[0].action.requestHeaders.map((h) => h.operation === "remove" && h.header);
+  for (const header of ["sec-ch-ua", "sec-ch-ua-mobile", "sec-ch-ua-platform", "sec-ch-ua-full-version-list", "sec-ch-ua-model"]) {
+    assert.ok(removed.includes(header), `${header} removed`);
+  }
+  assert.ok(rules[0].condition.resourceTypes.includes("main_frame"), "the first page load is covered too");
 });

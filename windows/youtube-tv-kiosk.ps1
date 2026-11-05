@@ -110,12 +110,16 @@ try {
 {
   "manifest_version": 3,
   "name": "Force YouTube Highest Quality + SponsorBlock + Ad Skip",
-  "version": "1.6",
-  "host_permissions": ["https://sponsor.ajay.app/*"],
+  "version": "1.7",
+  "permissions": ["declarativeNetRequest"],
+  "host_permissions": ["https://sponsor.ajay.app/*", "<all_urls>"],
+  "declarative_net_request": {
+    "rule_resources": [{ "id": "client-hints", "enabled": true, "path": "client-hints-rules.json" }]
+  },
   "content_scripts": [
     {
       "matches": ["https://www.youtube.com/*"],
-      "js": ["inject.js"],
+      "js": ["client-hints.js", "inject.js"],
       "run_at": "document_start",
       "world": "MAIN",
       "all_frames": true
@@ -142,13 +146,15 @@ try {
     Write-Utf8NoBom (Join-Path $ExtDir 'inject.js') $injectJs
 
     # SponsorBlock lookups run in the extension since the page policy blocks them in inject.js
-    foreach ($file in 'sponsorblock-bridge.js', 'sponsorblock-background.js') {
+    # client-hints.js and its rules make the client hints match the user agent below
+    foreach ($file in 'sponsorblock-bridge.js', 'sponsorblock-background.js', 'client-hints.js', 'client-hints-rules.json') {
         Copy-Item -LiteralPath (Join-Path (Split-Path -Parent $injectSource) $file) -Destination (Join-Path $ExtDir $file) -Force -ErrorAction Stop
     }
 
     # Brave keeps running a command line extension's first service worker even after a version bump
     # so the worker is named after its contents and every change loads as a new worker
-    $workerJs = [System.IO.File]::ReadAllText((Join-Path $ExtDir 'sponsorblock-background.js'))
+    # The worker runs the SponsorBlock lookups and sets the client hint headers
+    $workerJs = [System.IO.File]::ReadAllText((Join-Path $ExtDir 'sponsorblock-background.js')) + "`n" + [System.IO.File]::ReadAllText((Join-Path $ExtDir 'client-hints.js'))
     $workerHash = -join ([System.Security.Cryptography.SHA256]::Create().ComputeHash([System.Text.Encoding]::UTF8.GetBytes($workerJs)) | ForEach-Object { $_.ToString('x2') })
     $worker = 'background-' + $workerHash.Substring(0, 12) + '.js'
     Get-ChildItem -LiteralPath $ExtDir -Filter 'background-*.js' | Remove-Item -Force
@@ -165,6 +171,7 @@ try {
 
     # PS4 user agent makes YouTube serve its 4K TV interface
     # Keep it stable since switching TV identities can throttle the account
+    # client-hints.js derives the client hints from it so they change along with it
     $braveArgs = @(
         '--kiosk',
         "--load-extension=`"$extensions`"",

@@ -3,6 +3,7 @@
 A controller friendly `youtube.com/tv` kiosk launched from Steam Big Picture. It runs Brave in kiosk mode with a small extension (`shared/inject.js`) that:
 
 * asks for the best quality (or a maximum you set) while letting the player drop down by itself, retries a video that errors or stalls once, and falls back two steps for videos that keep failing, rebuffer or drop too many frames
+* makes the browser's client hints match the spoofed Cobalt user agent
 * skips ads (muted, pressing Skip as soon as it appears, rewinding any overshoot or jumping back to the live edge on livestreams) and SponsorBlock segments
 * hides Shorts, dismisses "Are you still watching?", and hides an idle cursor
 * keeps the screen and system awake while it runs (`systemd-inhibit` on Linux, the Windows power request API on Windows)
@@ -100,6 +101,7 @@ To release, push to main, write the changes into a notes file and run `python to
 ## Notes
 
 * Keep the spoofed PS4 user agent stable. Switching TV identities on one Google account can get playback throttled.
+* Brave sends empty client hints under a custom user agent. `shared/client-hints.js` derives them from the user agent instead: none for Cobalt before 27 (like a real PS4), and the device brand with the Starboard platform for Cobalt 27 and later. It covers request headers and `navigator.userAgentData` in the page, but not inside web workers. With a Cobalt 27 user agent the very first page load can go out without hints before the extension sets them.
 * Personal project. Ad blocking and user agent spoofing may conflict with YouTube's Terms of Service, so use at your own discretion. uBlock Origin is GPLv3 and ships with its license. SponsorBlock data comes from its public API.
 
 ## Troubleshooting log

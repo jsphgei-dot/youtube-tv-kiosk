@@ -45,12 +45,16 @@ cat > "$EXT_DIR/manifest.json" <<'EOF'
 {
   "manifest_version": 3,
   "name": "Force YouTube Highest Quality + SponsorBlock + Ad Skip",
-  "version": "1.6",
-  "host_permissions": ["https://sponsor.ajay.app/*"],
+  "version": "1.7",
+  "permissions": ["declarativeNetRequest"],
+  "host_permissions": ["https://sponsor.ajay.app/*", "<all_urls>"],
+  "declarative_net_request": {
+    "rule_resources": [{ "id": "client-hints", "enabled": true, "path": "client-hints-rules.json" }]
+  },
   "content_scripts": [
     {
       "matches": ["https://www.youtube.com/*"],
-      "js": ["inject.js"],
+      "js": ["client-hints.js", "inject.js"],
       "run_at": "document_start",
       "world": "MAIN",
       "all_frames": true
@@ -84,7 +88,7 @@ var exitPoll = setInterval(function () {
 EOF
 
 cat > "$EXT_DIR/background.js" <<'EOF'
-importScripts("sponsorblock-background.js");
+importScripts("sponsorblock-background.js", "client-hints.js");
 chrome.runtime.onMessage.addListener(function (message) {
   if (message !== "ytkiosk-exit") return;
   chrome.windows.getAll(function (windows) {
@@ -136,7 +140,8 @@ sed -e "s/__YTKIOSK_EXIT_TOKEN__/$EXIT_TOKEN/g" \
   "$INJECT_SRC" > "$EXT_DIR/inject.js"
 
 # SponsorBlock lookups run in the extension since the page policy blocks them in inject.js
-for file in sponsorblock-bridge.js sponsorblock-background.js; do
+# client-hints.js and its rules make the client hints match the user agent below
+for file in sponsorblock-bridge.js sponsorblock-background.js client-hints.js client-hints-rules.json; do
   if ! cp "$(dirname "$INJECT_SRC")/$file" "$EXT_DIR/$file"; then
     echo "Error: $file not found next to inject.js" >&2
     exit 1
@@ -145,7 +150,7 @@ done
 
 # Brave keeps running a command line extension's first service worker even after a version bump
 # so the worker is named after its contents and every change loads as a new worker
-WORKER="background-$(cat "$EXT_DIR/background.js" "$EXT_DIR/sponsorblock-background.js" | sha256sum | cut -c1-12).js"
+WORKER="background-$(cat "$EXT_DIR/background.js" "$EXT_DIR/sponsorblock-background.js" "$EXT_DIR/client-hints.js" | sha256sum | cut -c1-12).js"
 rm -f "$EXT_DIR"/background-*.js
 mv "$EXT_DIR/background.js" "$EXT_DIR/$WORKER"
 sed -i "s/__YTKIOSK_WORKER__/$WORKER/" "$EXT_DIR/manifest.json"
@@ -169,6 +174,7 @@ for session in "Sessions" "Current Session" "Current Tabs" "Last Session" "Last 
 done
 
 # PS4 user agent makes YouTube serve its 4K TV interface so keep it stable to avoid account throttling
+# client-hints.js derives the client hints from it so they change along with it
 # GPU and VA-API flags give a smooth interface and hardware video decode on AMD
 flatpak run com.brave.Browser \
   --ozone-platform=x11 \
