@@ -1,6 +1,7 @@
 // Makes the client hints match the Cobalt user agent the launcher sets
 // Brave keeps sending empty hint headers and an empty navigator.userAgentData under a custom user agent
 // Cobalt before 27 is not Chromium based and has no client hints at all so they are removed
+// The same goes for the other TV browsers the presets copy (PS4 Firefox, Wii U, Tizen 2.4)
 // Cobalt 27 and later reports its device brand and the Starboard platform, as VacuumTube found
 // Runs in the page for navigator.userAgentData and in the extension worker for the request headers
 // client-hints-rules.json strips every hint header from the first request on and the worker sets them back for Cobalt 27

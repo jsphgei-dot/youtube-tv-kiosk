@@ -47,6 +47,7 @@ Set these in the Steam launch options. On Linux use `NAME=value %command%` (for 
 | `YTKIOSK_DROPPED_FRAME_PERCENT` | `-DroppedFramePercent` | 20 | Drop to a lower quality when more than this percent of frames drop over 10 seconds. Raise it if playback looks fine to you. 0 turns it off. |
 | `YTKIOSK_REBUFFER_LIMIT` | `-RebufferLimit` | 3 | Drop to a lower quality after this many buffering pauses within a minute (pauses right after a seek or skip don't count). 0 turns it off. |
 | `YTKIOSK_FALLBACK_DAYS` | `-FallbackDays` | 1 | How many days a video remembers its lower fallback quality. 0 remembers it for good. See [Quality fallbacks](#quality-fallbacks). |
+| `YTKIOSK_USER_AGENT` | `-UserAgent` | `ps4` | Which TV device the kiosk presents itself as: `ps4`, `cobalt27`, `ps4firefox`, `wiiu`, `tizen`, or a full user agent of your own. Change it rarely. See [User agent](#user-agent). |
 | `YTKIOSK_SPONSORBLOCK_CATEGORIES` | `-SponsorBlockCategories` | `sponsor` | Which SponsorBlock segments to skip, as a comma separated list with no spaces. See [SponsorBlock categories](#sponsorblock-categories). |
 
 A video that stalls for 10 seconds or errors is always retried once and then falls back, whatever these are set to.
@@ -74,6 +75,29 @@ By default a saved fallback lasts a day, because a video that fails at first usu
 
 On a livestream, a fallback reloads the stream at the live edge instead of where you were.
 
+### User agent
+
+YouTube only serves its TV interface to TV and console browsers, and decides a lot from the user agent (which player it loads, the qualities it offers, thumbnail sizes). The kiosk presents itself as one of these presets:
+
+| Preset | Presents itself as | Notes |
+|---|---|---|
+| `ps4` (default) | a PS4 running Cobalt 19 | Tested on the original laptop with full 4K60. Sends no client hints, like a real PS4. |
+| `cobalt27` | a desktop Cobalt 27 build named YouTubeTVKiosk, the format VacuumTube uses | Gets the newer TV interface that current consoles get. Less tested here. Sends Cobalt 27 client hints (brand YouTubeTVKiosk, platform Starboard). |
+| `ps4firefox` | a PS4 running the older Firefox based Leanback Shell | Morphe's main TV client (`TV_SABR`). Untested here. |
+| `wiiu` | a Nintendo Wii U browser | Morphe's fallback TV client (`TV_SABR_WII_U`). Untested here. The Wii U is an old 1080p device, so expect a limited quality ladder. |
+| `tizen` | an older Samsung smart TV on Tizen 2.4 | Morphe's live stream client (`TV_DASH`). Not recommended: this device class caps 60fps video at 720p, which is the quality cap this kiosk originally had. |
+
+The `ps4firefox`, `wiiu` and `tizen` user agents are copied from [Morphe](https://github.com/MorpheApp/morphe-patches) (`ClientType.java`, as of November 2026). Morphe's other presets (Android, Android VR and XR, Creator, Music, visionOS) spoof YouTube's app clients from inside a native app, which a browser on `youtube.com/tv` can't do, so they aren't offered here. None of these three browsers sends client hints, so the kiosk sends none with them either.
+
+You can also pass a full user agent of your own:
+
+* Linux: `YTKIOSK_USER_AGENT="Mozilla/5.0 (PS4; Leanback Shell) Cobalt/19.lts.0-qa; compatible; my-kiosk/1.0" %command%`
+* Windows: `-UserAgent 'Mozilla/5.0 (PS4; Leanback Shell) Cobalt/19.lts.0-qa; compatible; my-kiosk/1.0'`
+
+A custom user agent must start with `Mozilla/` (Windows also rejects double quotes in it). If it doesn't look like a TV or console (no `Cobalt/`, `Leanback Shell`, `SMART-TV` or `Nintendo` in it), the launcher warns that YouTube may not serve the TV interface. The client hints always follow whatever user agent is used (see [Notes](#notes)).
+
+**Switch rarely.** Each change makes your Google account look like a new TV device. Switching back and forth in a short time (for example while testing presets) has made TV playback fail with "Something went wrong" across the whole account for a while, even though regular youtube.com kept working. Pick one, test it once, and stay on it. If TV playback breaks right after switching, go back to your previous setting and give it time instead of switching again.
+
 ### SponsorBlock categories
 
 Pick any of these, comma separated with no spaces:
@@ -100,7 +124,7 @@ To release, push to main, write the changes into a notes file and run `python to
 
 ## Notes
 
-* Keep the spoofed PS4 user agent stable. Switching TV identities on one Google account can get playback throttled.
+* Keep the user agent stable (see [User agent](#user-agent)). Switching TV identities on one Google account can get playback throttled.
 * Brave sends empty client hints under a custom user agent. `shared/client-hints.js` derives them from the user agent instead: none for Cobalt before 27 (like a real PS4), and the device brand with the Starboard platform for Cobalt 27 and later. It covers request headers and `navigator.userAgentData` in the page, but not inside web workers. With a Cobalt 27 user agent the very first page load can go out without hints before the extension sets them.
 * Personal project. Ad blocking and user agent spoofing may conflict with YouTube's Terms of Service, so use at your own discretion. uBlock Origin is GPLv3 and ships with its license. SponsorBlock data comes from its public API.
 

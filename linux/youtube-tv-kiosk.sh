@@ -131,6 +131,34 @@ if ! [[ "$FALLBACK_DAYS" =~ ^[0-9]+$ ]]; then
   echo "Warning: YTKIOSK_FALLBACK_DAYS must be a whole number, using 1." >&2
   FALLBACK_DAYS=1
 fi
+# User agent preset or a full user agent string
+# YouTube serves its TV interface only to TV and console user agents and client-hints.js matches the hints to it
+# ps4 is the default and changing it makes the account look like a new TV device so switch rarely
+UA_PS4="Mozilla/5.0 (PS4; Leanback Shell) Cobalt/19.lts.0-qa; compatible; youtube-tv-kiosk/1.0"
+# ps4firefox wiiu and tizen are the TV client user agents Morphe uses (MorpheApp/morphe-patches ClientType.java)
+UA_PS4FIREFOX="Mozilla/5.0 (PS4; Leanback Shell) Gecko/20100101 Firefox/65.0 LeanbackShell/01.00.01.75 Sony PS4/ (PS4, , no, CH)"
+UA_WIIU="Mozilla/5.0 (Nintendo WiiU) AppleWebKit/534.52 (KHTML, like Gecko) NX/2.1.0.8.23 NintendoBrowser/1.1.0.7579.EU"
+UA_TIZEN="Mozilla/5.0 (SMART-TV; Linux; Tizen 2.4.0) AppleWebKit/538.1 (KHTML, like Gecko) Version/2.4.0 TV Safari/538.1"
+UA_COBALT27="Mozilla/5.0 (X11; Linux x86_64) Cobalt/27.lts.3.1040976-gold (unlike Gecko) v8/13.8.258.54-jit gles Starboard/18, YouTubeTVKiosk_DESKTOP_x8664_2026/1.0 (YouTubeTVKiosk, Linux) youtube-tv-kiosk/1.0"
+USER_AGENT_SETTING="${YTKIOSK_USER_AGENT:-ps4}"
+case "$USER_AGENT_SETTING" in
+  ps4) USER_AGENT="$UA_PS4" ;;
+  cobalt27) USER_AGENT="$UA_COBALT27" ;;
+  ps4firefox) USER_AGENT="$UA_PS4FIREFOX" ;;
+  wiiu) USER_AGENT="$UA_WIIU" ;;
+  tizen) USER_AGENT="$UA_TIZEN" ;;
+  Mozilla/*)
+    USER_AGENT="$USER_AGENT_SETTING"
+    case "$USER_AGENT" in
+      *Cobalt/*|*"Leanback Shell"*|*SMART-TV*|*Nintendo*) ;;
+      *) echo "Warning: the user agent does not look like a TV or console, so YouTube may not serve its TV interface." >&2 ;;
+    esac
+    ;;
+  *)
+    echo "Warning: YTKIOSK_USER_AGENT must be ps4, cobalt27, ps4firefox, wiiu, tizen or a full user agent starting with Mozilla/, using ps4." >&2
+    USER_AGENT="$UA_PS4"
+    ;;
+esac
 sed -e "s/__YTKIOSK_EXIT_TOKEN__/$EXIT_TOKEN/g" \
   -e "s/__YTKIOSK_DROPPED_FRAME_PERCENT__/$DROPPED_FRAME_PERCENT/g" \
   -e "s/__YTKIOSK_MAX_QUALITY__/$MAX_QUALITY/g" \
@@ -173,8 +201,7 @@ for session in "Sessions" "Current Session" "Current Tabs" "Last Session" "Last 
   rm -rf "$PROFILE_DIR/Default/$session"
 done
 
-# PS4 user agent makes YouTube serve its 4K TV interface so keep it stable to avoid account throttling
-# client-hints.js derives the client hints from it so they change along with it
+# The user agent comes from YTKIOSK_USER_AGENT above
 # GPU and VA-API flags give a smooth interface and hardware video decode on AMD
 flatpak run com.brave.Browser \
   --ozone-platform=x11 \
@@ -186,7 +213,7 @@ flatpak run com.brave.Browser \
   --load-extension="$LOAD_EXTS" \
   --disable-extensions-except="$LOAD_EXTS" \
   --user-data-dir="$PROFILE_DIR" \
-  --user-agent="Mozilla/5.0 (PS4; Leanback Shell) Cobalt/19.lts.0-qa; compatible; youtube-tv-kiosk/1.0" \
+  --user-agent="$USER_AGENT" \
   --autoplay-policy=no-user-gesture-required \
   --password-store=basic \
   --no-first-run \

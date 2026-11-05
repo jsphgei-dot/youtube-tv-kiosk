@@ -172,3 +172,87 @@ test("both launchers ship the client hints script and the rules that strip hint 
   }
   assert.ok(rules[0].condition.resourceTypes.includes("main_frame"), "the first page load is covered too");
 });
+
+// Runs the linux launcher's user agent block with the given setting and returns the agent and any warning
+function linuxUserAgent(setting) {
+  const script = fs.readFileSync(LINUX, "utf8");
+  const block = script.match(/\nUA_PS4=[\s\S]*?\nesac\n/);
+  assert.ok(block, "user agent block not found");
+  const env = { ...process.env };
+  if (setting === undefined) delete env.YTKIOSK_USER_AGENT;
+  else env.YTKIOSK_USER_AGENT = setting;
+  const out = spawnSync("bash", ["-c", `${block[0]}\nprintf '%s' "$USER_AGENT"`], { env, encoding: "utf8" });
+  return { agent: out.stdout, warning: out.stderr };
+}
+
+function windowsPresets() {
+  const windows = fs.readFileSync(WINDOWS, "utf8");
+  return {
+    ps4: windows.match(/\n\s+ps4 = '([^']+)'/)[1],
+    cobalt27: windows.match(/\n\s+cobalt27 = '([^']+)'/)[1],
+    ps4firefox: windows.match(/\n\s+ps4firefox = '([^']+)'/)[1],
+    wiiu: windows.match(/\n\s+wiiu = '([^']+)'/)[1],
+    tizen: windows.match(/\n\s+tizen = '([^']+)'/)[1],
+  };
+}
+
+test("the user agent defaults to the same ps4 preset on both platforms", () => {
+  const { agent, warning } = linuxUserAgent(undefined);
+  assert.equal(agent, "Mozilla/5.0 (PS4; Leanback Shell) Cobalt/19.lts.0-qa; compatible; youtube-tv-kiosk/1.0");
+  assert.equal(warning, "");
+  assert.equal(windowsPresets().ps4, agent);
+  assert.match(fs.readFileSync(WINDOWS, "utf8"), /\$UserAgent = 'ps4'/);
+  assert.match(fs.readFileSync(LINUX, "utf8"), /--user-agent="\$USER_AGENT"/);
+  assert.match(fs.readFileSync(WINDOWS, "utf8"), /"--user-agent=`"\$userAgentString`""/);
+});
+
+test("the linux launcher takes a preset or a full user agent and warns about bad ones", () => {
+  assert.match(linuxUserAgent("cobalt27").agent, /^Mozilla\/5\.0 \(X11; Linux x86_64\) Cobalt\/27\./);
+  const custom = "Mozilla/5.0 (PS4; Leanback Shell) Cobalt/20.lts.0-qa; compatible; custom/1.0";
+  assert.deepEqual(linuxUserAgent(custom), { agent: custom, warning: "" });
+  const bad = linuxUserAgent("xbox");
+  assert.equal(bad.agent, linuxUserAgent(undefined).agent, "an unknown preset falls back to ps4");
+  assert.match(bad.warning, /must be ps4, cobalt27, ps4firefox, wiiu, tizen or a full user agent/);
+  assert.match(linuxUserAgent("Mozilla/5.0 (X11; Linux x86_64) Chrome/140").warning, /does not look like a TV/);
+});
+
+test("the cobalt 27 presets get matching client hints on both platforms", () => {
+  const vm = require("vm");
+  const source = fs.readFileSync(path.join(ROOT, "shared", "client-hints.js"), "utf8");
+  for (const agent of [linuxUserAgent("cobalt27").agent, windowsPresets().cobalt27]) {
+    class Navigator {}
+    Object.defineProperty(Navigator.prototype, "userAgent", { get: () => agent });
+    const sandbox = { Navigator, navigator: new Navigator(), Promise, Object };
+    vm.runInNewContext(source, sandbox);
+    const data = sandbox.navigator.userAgentData;
+    assert.deepEqual(JSON.parse(JSON.stringify(data.brands)), [{ brand: "YouTubeTVKiosk", version: "27" }]);
+    assert.equal(data.platform, "Starboard");
+  }
+  assert.match(windowsPresets().cobalt27, /^Mozilla\/5\.0 \(Windows NT 10\.0; Win64; x64\) Cobalt\/27\./);
+});
+
+test("the morphe tv presets match morphe's user agents on both platforms and warn about nothing", () => {
+  const expected = {
+    ps4firefox: "Mozilla/5.0 (PS4; Leanback Shell) Gecko/20100101 Firefox/65.0 LeanbackShell/01.00.01.75 Sony PS4/ (PS4, , no, CH)",
+    wiiu: "Mozilla/5.0 (Nintendo WiiU) AppleWebKit/534.52 (KHTML, like Gecko) NX/2.1.0.8.23 NintendoBrowser/1.1.0.7579.EU",
+    tizen: "Mozilla/5.0 (SMART-TV; Linux; Tizen 2.4.0) AppleWebKit/538.1 (KHTML, like Gecko) Version/2.4.0 TV Safari/538.1",
+  };
+  for (const [preset, agent] of Object.entries(expected)) {
+    assert.deepEqual(linuxUserAgent(preset), { agent, warning: "" });
+    assert.equal(windowsPresets()[preset], agent);
+    assert.match(fs.readFileSync(WINDOWS, "utf8"), new RegExp(`'${preset}'`), `${preset} accepted by the windows setting check`);
+  }
+});
+
+test("the morphe tv presets get no client hints since those browsers send none", () => {
+  const vm = require("vm");
+  const source = fs.readFileSync(path.join(ROOT, "shared", "client-hints.js"), "utf8");
+  for (const preset of ["ps4firefox", "wiiu", "tizen"]) {
+    class Navigator {}
+    Object.defineProperty(Navigator.prototype, "userAgentData", { get: () => ({ brands: [] }), configurable: true });
+    Object.defineProperty(Navigator.prototype, "userAgent", { get: () => windowsPresets()[preset] });
+    const sandbox = { Navigator, navigator: new Navigator(), Promise, Object };
+    vm.runInNewContext(source, sandbox);
+    assert.ok(!("userAgentData" in sandbox.navigator), preset);
+  }
+});

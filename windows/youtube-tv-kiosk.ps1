@@ -31,7 +31,11 @@ param(
     [ValidateScript({ -not ($_ -split ',' | Where-Object { $_ -notin 'sponsor', 'selfpromo', 'interaction', 'intro', 'outro', 'preview', 'hook', 'filler', 'music_offtopic' }) })][string]$SponsorBlockCategories = 'sponsor',
 
     # Days a saved quality fallback lasts and 0 keeps it for good
-    [ValidateRange(0, 3650)][int]$FallbackDays = 1
+    [ValidateRange(0, 3650)][int]$FallbackDays = 1,
+
+    # User agent preset ps4, cobalt27, ps4firefox, wiiu or tizen, or a full user agent starting with Mozilla/
+    # Changing it makes the account look like a new TV device so switch rarely
+    [ValidateScript({ $_ -in 'ps4', 'cobalt27', 'ps4firefox', 'wiiu', 'tizen' -or ($_ -like 'Mozilla/*' -and $_ -notmatch '"') })][string]$UserAgent = 'ps4'
 )
 
 # Windows PowerShell 5.1 leaves $PSScriptRoot empty inside param() defaults, so
@@ -169,15 +173,26 @@ try {
         Write-Warning "uBlock Origin not found at $UBlockDir; launching without it."
     }
 
-    # PS4 user agent makes YouTube serve its 4K TV interface
-    # Keep it stable since switching TV identities can throttle the account
-    # client-hints.js derives the client hints from it so they change along with it
+    # YouTube serves its TV interface only to TV and console user agents and client-hints.js matches the hints to it
+    # ps4 is the default and switching TV identities can throttle the account
+    # ps4firefox wiiu and tizen are the TV client user agents Morphe uses (MorpheApp/morphe-patches ClientType.java)
+    $userAgentPresets = @{
+        ps4 = 'Mozilla/5.0 (PS4; Leanback Shell) Cobalt/19.lts.0-qa; compatible; youtube-tv-kiosk/1.0'
+        cobalt27 = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Cobalt/27.lts.3.1040976-gold (unlike Gecko) v8/13.8.258.54-jit gles Starboard/18, YouTubeTVKiosk_DESKTOP_x8664_2026/1.0 (YouTubeTVKiosk, Windows) youtube-tv-kiosk/1.0'
+        ps4firefox = 'Mozilla/5.0 (PS4; Leanback Shell) Gecko/20100101 Firefox/65.0 LeanbackShell/01.00.01.75 Sony PS4/ (PS4, , no, CH)'
+        wiiu = 'Mozilla/5.0 (Nintendo WiiU) AppleWebKit/534.52 (KHTML, like Gecko) NX/2.1.0.8.23 NintendoBrowser/1.1.0.7579.EU'
+        tizen = 'Mozilla/5.0 (SMART-TV; Linux; Tizen 2.4.0) AppleWebKit/538.1 (KHTML, like Gecko) Version/2.4.0 TV Safari/538.1'
+    }
+    $userAgentString = if ($userAgentPresets.ContainsKey($UserAgent)) { $userAgentPresets[$UserAgent] } else { $UserAgent }
+    if (-not $userAgentPresets.ContainsKey($UserAgent) -and $userAgentString -notmatch 'Cobalt/|Leanback Shell|SMART-TV|Nintendo') {
+        Write-Warning 'The user agent does not look like a TV or console, so YouTube may not serve its TV interface.'
+    }
     $braveArgs = @(
         '--kiosk',
         "--load-extension=`"$extensions`"",
         "--disable-extensions-except=`"$extensions`"",
         "--user-data-dir=`"$ProfileDir`"",
-        '--user-agent="Mozilla/5.0 (PS4; Leanback Shell) Cobalt/19.lts.0-qa; compatible; youtube-tv-kiosk/1.0"',
+        "--user-agent=`"$userAgentString`"",
         '--autoplay-policy=no-user-gesture-required',
         '--no-first-run',
         '--disable-features=TranslateUI',
