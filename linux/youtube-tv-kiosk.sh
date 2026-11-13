@@ -15,11 +15,38 @@ mkdir -p "$PROFILE_DIR"
 flatpak kill io.github.antimicrox.antimicrox 2>/dev/null
 sleep 0.5
 
-flatpak run io.github.antimicrox.antimicrox \
-  --profile "$HOME/youtube-tv.gamecontroller.amgp" \
-  --tray --hidden &
+start_antimicrox() {
+  flatpak run io.github.antimicrox.antimicrox \
+    --profile "$HOME/youtube-tv.gamecontroller.amgp" \
+    --tray --hidden &
+}
+
+# Lists the connected controllers by their joystick device nodes
+connected_pads() {
+  { ls /dev/input/by-id/ 2>/dev/null | grep -- '-event-joystick$'; ls -d /dev/input/js* 2>/dev/null; } | sort
+}
+
+# AntiMicroX gives the profile only to the controllers connected when it starts,
+# so a pad that connects later restarts it, 2 seconds on so AntiMicroX can see the new pad
+KNOWN_PADS=$(connected_pads)
+start_antimicrox
 ANTIMICROX_PID=$!
-trap 'kill "$ANTIMICROX_PID" 2>/dev/null; flatpak kill io.github.antimicrox.antimicrox 2>/dev/null' EXIT
+(
+  known=$KNOWN_PADS
+  while sleep 2; do
+    now=$(connected_pads)
+    if [ -n "$(comm -13 <(echo "$known") <(echo "$now"))" ]; then
+      sleep 2
+      flatpak kill io.github.antimicrox.antimicrox 2>/dev/null
+      sleep 0.5
+      start_antimicrox
+      now=$(connected_pads)
+    fi
+    known=$now
+  done
+) &
+PAD_WATCH_PID=$!
+trap 'kill "$PAD_WATCH_PID" "$ANTIMICROX_PID" 2>/dev/null; flatpak kill io.github.antimicrox.antimicrox 2>/dev/null' EXIT
 
 # Clears singleton locks a killed run can leave behind so Brave reuses this profile
 rm -f "$PROFILE_DIR/SingletonLock" "$PROFILE_DIR/SingletonSocket" "$PROFILE_DIR/SingletonCookie"

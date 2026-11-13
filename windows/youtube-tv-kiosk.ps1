@@ -69,7 +69,26 @@ Add-Type -Namespace YtKiosk -Name Native -MemberDefinition @'
 [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, IntPtr lpdwProcessId);
 [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool fAttach);
 [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+[DllImport("xinput1_4.dll")] public static extern uint XInputGetState(uint dwUserIndex, byte[] pState);
+[DllImport("winmm.dll")] public static extern uint joyGetPosEx(uint uJoyID, byte[] pji);
 '@
+
+# Lists the connected controllers as XInput slots and joystick ids
+# XInput sees Xbox pads and the joystick API sees the rest, and each check takes a few milliseconds
+function Get-ConnectedPads {
+    $pads = @()
+    for ($i = 0; $i -lt 4; $i++) {
+        if ([YtKiosk.Native]::XInputGetState($i, (New-Object byte[] 16)) -eq 0) { $pads += "x$i" }
+    }
+    for ($i = 0; $i -lt 16; $i++) {
+        # JOYINFOEX is 52 bytes, with its size first and JOY_RETURNALL (255) as the flags
+        $info = New-Object byte[] 52
+        [BitConverter]::GetBytes([uint32]52).CopyTo($info, 0)
+        [BitConverter]::GetBytes([uint32]255).CopyTo($info, 4)
+        if ([YtKiosk.Native]::joyGetPosEx($i, $info) -eq 0) { $pads += "j$i" }
+    }
+    $pads
+}
 
 # Writes UTF-8 without a BOM since Chromium rejects a manifest that starts with one
 function Write-Utf8NoBom([string]$Path, [string]$Text) {
@@ -104,6 +123,9 @@ try {
             if ($stale -and $stale.ProcessName -eq 'antimicrox') { Stop-Process -Id $stale.Id -Force }
             Remove-Item -LiteralPath $AntiMicroXPidFile -Force
         }
+        # AntiMicroX gives the profile only to the controllers connected when it starts,
+        # so these are noted now and any pad that connects later gets the profile sent again
+        $knownPads = @(Get-ConnectedPads)
         $antiMicroXProc = Start-Process -FilePath $AntiMicroX -PassThru `
             -ArgumentList @('--profile', "`"$AntiMicroXProfile`"", '--tray', '--hidden')
         Set-Content -LiteralPath $AntiMicroXPidFile -Value $antiMicroXProc.Id
@@ -235,8 +257,24 @@ try {
 
     # Closes Brave once the exit token shows in its window title
     # Force stops it if it is still running after 5 seconds
+    # Every 2 seconds it also looks for new controllers and hands the profile to AntiMicroX again
+    # 2 seconds after one connects, since AntiMicroX needs a moment to see the pad itself
+    $padCheck = 0
+    $reapplyAt = $null
     while (-not $brave.HasExited) {
         $brave.Refresh()
+        if ($antiMicroXProc -and -not $antiMicroXProc.HasExited) {
+            if ((++$padCheck % 4) -eq 0) {
+                $pads = @(Get-ConnectedPads)
+                if ($pads | Where-Object { $_ -notin $knownPads }) { $reapplyAt = (Get-Date).AddSeconds(2) }
+                $knownPads = $pads
+            }
+            if ($reapplyAt -and (Get-Date) -ge $reapplyAt) {
+                $reapplyAt = $null
+                # A second AntiMicroX started with --profile passes it to the running one and exits
+                Start-Process -FilePath $AntiMicroX -WindowStyle Hidden -ArgumentList @('--profile', "`"$AntiMicroXProfile`"")
+            }
+        }
         if ($brave.MainWindowTitle -like "*$ExitToken*") {
             $brave.CloseMainWindow() | Out-Null
             if (-not $brave.WaitForExit(5000)) {

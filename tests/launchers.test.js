@@ -256,3 +256,28 @@ test("the morphe tv presets get no client hints since those browsers send none",
     assert.ok(!("userAgentData" in sandbox.navigator), preset);
   }
 });
+
+test("both controller profiles send the plain arrow keys on the d-pad", () => {
+  // Up and down were saved as 0x11000013 and 0x11000015, which AntiMicroX sends as no key,
+  // so the d-pad only moved left and right
+  const read = (os) => fs.readFileSync(path.join(ROOT, os, "youtube-tv.gamecontroller.amgp"), "utf8").replace(/\r\n/g, "\n");
+  assert.equal(read("linux"), read("windows"));
+  const dpad = read("windows").match(/<dpad index="1">([\s\S]*?)<\/dpad>/)[1];
+  const codes = Object.fromEntries([...dpad.matchAll(/<dpadbutton index="(\d+)">[\s\S]*?<code>(0x[0-9a-f]+)<\/code>/gi)]
+    .map(([, dir, code]) => [dir, code.toLowerCase()]));
+  // AntiMicroX d-pad directions 1 up, 2 right, 4 down, 8 left and the Qt key codes for the arrows
+  assert.deepEqual(codes, { 1: "0x1000013", 2: "0x1000014", 4: "0x1000015", 8: "0x1000012" });
+});
+
+test("both launchers give the profile to controllers that connect after AntiMicroX starts", () => {
+  const linux = fs.readFileSync(LINUX, "utf8");
+  const windows = fs.readFileSync(WINDOWS, "utf8");
+  // Linux restarts AntiMicroX when a joystick node appears and stops the watcher on exit
+  assert.match(linux, /KNOWN_PADS=\$\(connected_pads\)\nstart_antimicrox/);
+  assert.match(linux, /comm -13[\s\S]*?flatpak kill io\.github\.antimicrox\.antimicrox[\s\S]*?start_antimicrox/);
+  assert.match(linux, /trap 'kill "\$PAD_WATCH_PID"/);
+  // Windows notes the pads before starting AntiMicroX and sends the profile again for a new one
+  assert.ok(windows.indexOf("$knownPads = @(Get-ConnectedPads)") < windows.indexOf("$antiMicroXProc = Start-Process"));
+  assert.match(windows, /Where-Object \{ \$_ -notin \$knownPads \}/);
+  assert.match(windows, /Start-Process -FilePath \$AntiMicroX -WindowStyle Hidden -ArgumentList @\('--profile', "`"\$AntiMicroXProfile`""\)/);
+});
