@@ -35,7 +35,7 @@ The launcher source is in `launcher/` (rebuild with `build-launcher.cmd`). It is
 
 Hold **L3 + R3** for a second, or hold **Escape + Enter** (A + B with the AntiMicroX profile). Pick Exit in the popup. Cancel is the default.
 
-L3 + R3 is used because every controller layout has it. If the machine also runs a global L3 + R3 close helper (like `l3r3-quit` on the original laptop), the helper closes the kiosk instantly instead, and this menu won't appear. That's intended: the menu keeps the same combo working on standalone installs.
+L3 + R3 is used because every controller layout has it. If the machine also runs a global L3 + R3 close helper (like `l3r3-quit` in Sofabox), the helper closes the kiosk instantly instead, and this menu won't appear. That's intended: the menu keeps the same combo working on standalone installs.
 
 ## Settings
 
@@ -81,7 +81,7 @@ YouTube only serves its TV interface to TV and console browsers, and decides a l
 
 | Preset | Presents itself as | Notes |
 |---|---|---|
-| `ps4` (default) | a PS4 running Cobalt 19 | Tested on the original laptop with full 4K60. Sends no client hints, like a real PS4. |
+| `ps4` (default) | a PS4 running Cobalt 19 | Tested with full 4K60. Sends no client hints, like a real PS4. |
 | `cobalt27` | a desktop Cobalt 27 build named YouTubeTVKiosk, the format VacuumTube uses | Gets the newer TV interface that current consoles get. Less tested here. Sends Cobalt 27 client hints (brand YouTubeTVKiosk, platform Starboard). |
 | `ps4firefox` | a PS4 running the older Firefox based Leanback Shell | Morphe's main TV client (`TV_SABR`). Untested here. |
 | `wiiu` | a Nintendo Wii U browser | Morphe's fallback TV client (`TV_SABR_WII_U`). Untested here. The Wii U is an old 1080p device, so expect a limited quality ladder. |
@@ -126,7 +126,7 @@ To release, push to main, write the changes into a notes file and run `python to
 
 * Keep the user agent stable (see [User agent](#user-agent)). Switching TV identities on one Google account can get playback throttled.
 * Brave sends empty client hints under a custom user agent. `shared/client-hints.js` derives them from the user agent instead: none for Cobalt before 27 (like a real PS4), and the device brand with the Starboard platform for Cobalt 27 and later. It covers request headers and `navigator.userAgentData` in the page, but not inside web workers. With a Cobalt 27 user agent the very first page load can go out without hints before the extension sets them.
-* Personal project. Ad blocking and user agent spoofing may conflict with YouTube's Terms of Service, so use at your own discretion. uBlock Origin is GPLv3 and ships with its license. SponsorBlock data comes from its public API.
+* Ad blocking and user agent spoofing may conflict with YouTube's Terms of Service, so use at your own discretion. uBlock Origin is GPLv3 and ships with its license. SponsorBlock data comes from its public API.
 
 ## Troubleshooting log
 
@@ -136,6 +136,10 @@ The kiosk logs ads, skips, codecs, errors and fallbacks to its Brave profile (lo
 * Windows: run `youtube-tv-adlog.cmd` from the extracted zip. `-Count 100` shows the last 100 entries (`-Count 0` shows all), `-Json` prints the raw entries, and `-ProfileDir DIR` reads a different profile folder.
 
 Brave writes the log a few seconds after each event, so the very last entry can lag slightly.
+
+## License
+
+GNU General Public License version 3, see [LICENSE](LICENSE). Not affiliated with or endorsed by YouTube or Google.
 
 ---
 
