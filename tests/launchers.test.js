@@ -281,3 +281,25 @@ test("both launchers give the profile to controllers that connect after AntiMicr
   assert.match(windows, /Where-Object \{ \$_ -notin \$knownPads \}/);
   assert.match(windows, /Start-Process -FilePath \$AntiMicroX -WindowStyle Hidden -ArgumentList @\('--profile', "`"\$AntiMicroXProfile`""\)/);
 });
+
+test("the linux launcher shows a stopping error as a notification and keeps it in its own error log", () => {
+  const script = fs.readFileSync(LINUX, "utf8");
+  const helpers = script.match(/\nERROR_LOG=[\s\S]*?\nfail\(\) \{[\s\S]*?\n\}\n/);
+  assert.ok(helpers, "fail helper not found");
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "ytkiosk-fail-"));
+  const bin = path.join(home, "bin");
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, "notify-send"), `#!/bin/sh\nprintf '%s\\n' "$@" > "${home}/notified"\n`, { mode: 0o755 });
+  const run = spawnSync("bash", ["-c", `${helpers[0]}\nfail 'client-hints.js is missing "here".'`], {
+    env: { ...process.env, HOME: home, XDG_STATE_HOME: "", PATH: `${bin}:${process.env.PATH}` },
+    encoding: "utf8",
+  });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /Error: client-hints\.js is missing/);
+  assert.match(fs.readFileSync(path.join(home, "notified"), "utf8"), /YouTube TV couldn't start\nclient-hints\.js is missing "here"\./);
+  const error = JSON.parse(fs.readFileSync(path.join(home, ".local", "state", "youtube-tv-kiosk", "errors.jsonl"), "utf8"));
+  assert.equal(error.title, "YouTube TV couldn't start");
+  assert.equal(error.detail, 'client-hints.js is missing "here".');
+  assert.ok(!script.includes("htpc-suite"), "the launcher knows nothing about HTPC Suite");
+  fs.rmSync(home, { recursive: true, force: true });
+});

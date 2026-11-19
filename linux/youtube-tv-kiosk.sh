@@ -8,8 +8,30 @@ if [ -z "$YTKIOSK_INHIBITED" ]; then
   exec systemd-inhibit --what=idle:sleep --who="YouTube Kiosk" --why="Media playback" "$0" "$@"
 fi
 
+# Shows why the kiosk stopped as a notification and keeps it in an error log that other tools can read
+ERROR_LOG="${XDG_STATE_HOME:-$HOME/.local/state}/youtube-tv-kiosk/errors.jsonl"
+json() {
+  local s=${1//\\/\\\\}
+  s=${s//\"/\\\"}
+  printf '"%s"' "${s//$'\n'/ }"
+}
+fail() {
+  local title=${2:-"YouTube TV couldn't start"}
+  echo "Error: $1" >&2
+  notify-send -a "YouTube TV" -i dialog-error "$title" "$1" 2>/dev/null || true
+  mkdir -p "$(dirname "$ERROR_LOG")" &&
+    printf '{"time": %s, "title": %s, "detail": %s}\n' "$(date +%s)" "$(json "$title")" "$(json "$1")" >> "$ERROR_LOG"
+  exit 1
+}
+
+INSTALLED=$(flatpak list --app --columns=application 2>/dev/null)
+for app in com.brave.Browser:Brave io.github.antimicrox.antimicrox:AntiMicroX; do
+  grep -qx "${app%%:*}" <<< "$INSTALLED" || fail "${app#*:} isn't installed. Install the ${app%%:*} Flatpak from Flathub."
+done
+
 PROFILE_DIR="$HOME/.var/app/com.brave.Browser/config/youtube-tv-profile"
-mkdir -p "$PROFILE_DIR"
+mkdir -p "$PROFILE_DIR" || fail "Couldn't create the Brave profile folder $PROFILE_DIR."
+[ -f "$HOME/youtube-tv.gamecontroller.amgp" ] || fail "The controller profile is missing at $HOME/youtube-tv.gamecontroller.amgp."
 
 # Stops any AntiMicroX left over from a run that was killed before cleanup
 flatpak kill io.github.antimicrox.antimicrox 2>/dev/null
@@ -54,16 +76,13 @@ rm -f "$PROFILE_DIR/SingletonLock" "$PROFILE_DIR/SingletonSocket" "$PROFILE_DIR/
 # Extension rebuilt on every launch from inject.js, the SponsorBlock bridge and the Linux exit helpers
 # Lives under the Brave flatpak data dir because the sandbox cannot see other host paths
 EXT_DIR="$HOME/.var/app/com.brave.Browser/data/force-4k-ext"
-mkdir -p "$EXT_DIR"
+mkdir -p "$EXT_DIR" || fail "Couldn't create the extension folder $EXT_DIR."
 
 # Shared page script next to this file or in the repo shared folder
 SCRIPT_DIR=$(dirname "$(readlink -f "$0")")
 INJECT_SRC="$SCRIPT_DIR/inject.js"
 [ -f "$INJECT_SRC" ] || INJECT_SRC="$SCRIPT_DIR/../shared/inject.js"
-if [ ! -f "$INJECT_SRC" ]; then
-  echo "Error: inject.js not found next to $0" >&2
-  exit 1
-fi
+[ -f "$INJECT_SRC" ] || fail "inject.js is missing next to $0."
 
 # Unpacked uBlock Origin release folder which catches TV interface ads Brave Shields misses
 UBO_DIR="$HOME/.var/app/com.brave.Browser/data/ublock-origin"
@@ -197,10 +216,7 @@ sed -e "s/__YTKIOSK_EXIT_TOKEN__/$EXIT_TOKEN/g" \
 # SponsorBlock lookups run in the extension since the page policy blocks them in inject.js
 # client-hints.js and its rules make the client hints match the user agent below
 for file in sponsorblock-bridge.js sponsorblock-background.js client-hints.js client-hints-rules.json; do
-  if ! cp "$(dirname "$INJECT_SRC")/$file" "$EXT_DIR/$file"; then
-    echo "Error: $file not found next to inject.js" >&2
-    exit 1
-  fi
+  cp "$(dirname "$INJECT_SRC")/$file" "$EXT_DIR/$file" || fail "$file is missing next to inject.js."
 done
 
 # Brave keeps running a command line extension's first service worker even after a version bump
@@ -247,6 +263,7 @@ flatpak run com.brave.Browser \
   --disable-features=TranslateUI \
   "https://www.youtube.com/tv" &
 BROWSER_PID=$!
+STARTED=$SECONDS
 
 # Moves keyboard focus to the kiosk window once it appears since Big Picture can keep it
 (
@@ -261,3 +278,8 @@ BROWSER_PID=$!
 ) &
 
 wait "$BROWSER_PID"
+STATUS=$?
+# Reports Brave failing in its first 15 seconds and leaves later exits alone
+if [ "$STATUS" -ne 0 ] && [ $((SECONDS - STARTED)) -lt 15 ]; then
+  fail "Brave closed right after starting with exit code $STATUS. Run youtube-tv-kiosk.sh in a terminal to see why."
+fi
