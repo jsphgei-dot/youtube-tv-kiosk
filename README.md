@@ -19,6 +19,8 @@ Needs the Brave and AntiMicroX flatpaks. `wmctrl` is optional (focuses the windo
 3. Copy `ublock-origin` to `~/.var/app/com.brave.Browser/data/ublock-origin`.
 4. Add the script to Steam as a non Steam game, with Steam Input set to "Forced Off".
 
+Pass `--flatpak-installation NAME` to run Brave and AntiMicroX from that Flatpak installation when it has them, as HTPC Suite does to keep its own copies apart from yours. Without it, or when the installation lacks an app, the kiosk runs the copy `flatpak run` finds.
+
 ## Windows setup
 
 Needs Brave and AntiMicroX (`winget install AntiMicroX.antimicrox`).

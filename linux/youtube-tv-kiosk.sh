@@ -24,6 +24,23 @@ fail() {
   exit 1
 }
 
+# A program that installs the kiosk can keep Brave and AntiMicroX in a Flatpak installation of its own, which is used
+# when it has the app, so a copy installed by hand still works
+FLATPAK_INSTALLATION=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --flatpak-installation) FLATPAK_INSTALLATION=${2:-}; shift 2 || shift ;;
+    *) echo "Warning: ignoring unknown option $1" >&2; shift ;;
+  esac
+done
+flatpak_run() {
+  if [ -n "$FLATPAK_INSTALLATION" ] && flatpak info --installation="$FLATPAK_INSTALLATION" "$1" >/dev/null 2>&1; then
+    flatpak run --installation="$FLATPAK_INSTALLATION" "$@"
+  else
+    flatpak run "$@"
+  fi
+}
+
 INSTALLED=$(flatpak list --app --columns=application 2>/dev/null)
 for app in com.brave.Browser:Brave io.github.antimicrox.antimicrox:AntiMicroX; do
   grep -qx "${app%%:*}" <<< "$INSTALLED" || fail "${app#*:} isn't installed. Install the ${app%%:*} Flatpak from Flathub."
@@ -38,7 +55,7 @@ flatpak kill io.github.antimicrox.antimicrox 2>/dev/null
 sleep 0.5
 
 start_antimicrox() {
-  flatpak run io.github.antimicrox.antimicrox \
+  flatpak_run io.github.antimicrox.antimicrox \
     --profile "$HOME/youtube-tv.gamecontroller.amgp" \
     --tray --hidden &
 }
@@ -246,7 +263,7 @@ done
 
 # The user agent comes from YTKIOSK_USER_AGENT above
 # GPU and VA-API flags give a smooth interface and hardware video decode on AMD
-flatpak run com.brave.Browser \
+flatpak_run com.brave.Browser \
   --ozone-platform=x11 \
   --kiosk \
   --enable-gpu-rasterization \
