@@ -8,9 +8,15 @@ param(
     # Prints the raw entries as JSON
     [switch]$Json,
 
-    # Kiosk Brave profile folder
-    [string]$ProfileDir = (Join-Path $env:LOCALAPPDATA 'YouTubeTVKiosk\profile')
+    # The kiosk's data folder, as given to the launcher's -DataRoot. LOCALAPPDATA YouTubeTVKiosk when not given
+    [string]$DataRoot,
+
+    # Kiosk Brave profile folder, the profile folder in the data folder when not given
+    [string]$ProfileDir
 )
+
+if (-not $DataRoot) { $DataRoot = Join-Path $env:LOCALAPPDATA 'YouTubeTVKiosk' }
+if (-not $ProfileDir) { $ProfileDir = Join-Path $DataRoot 'profile' }
 
 $ErrorActionPreference = 'Stop'
 
