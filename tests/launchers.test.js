@@ -12,8 +12,9 @@ const WINDOWS = path.join(ROOT, "windows", "youtube-tv-kiosk.ps1");
 const LINUX_ADLOG = path.join(ROOT, "linux", "youtube-tv-adlog");
 const WINDOWS_ADLOG = path.join(ROOT, "windows", "youtube-tv-adlog.ps1");
 
+// The command has to run, not just be found, since on Windows python3 can be the Microsoft Store placeholder
 function has(cmd) {
-  return spawnSync("sh", ["-c", `command -v ${cmd}`]).status === 0;
+  return spawnSync(cmd, ["--version"], { stdio: "ignore" }).status === 0;
 }
 
 // Pulls the body of a quoted heredoc that writes the named file
@@ -48,9 +49,10 @@ test("linux extension files written by heredoc parse", () => {
 });
 
 test("windows launcher and log reader parse in powershell", { skip: !has("pwsh") && "pwsh not installed" }, () => {
-  const check =
-    "$e = $null; [System.Management.Automation.Language.Parser]::ParseFile($args[0], [ref]$null, [ref]$e) | Out-Null; if ($e) { $e; exit 1 }";
-  for (const file of [WINDOWS, WINDOWS_ADLOG]) execFileSync("pwsh", ["-NoProfile", "-Command", check, file]);
+  // -Command joins any further arguments onto the command text instead of passing them as $args, so the path goes in it
+  const check = (file) =>
+    `$e = $null; [System.Management.Automation.Language.Parser]::ParseFile('${file.replace(/'/g, "''")}', [ref]$null, [ref]$e) | Out-Null; if ($e) { $e; exit 1 }`;
+  for (const file of [WINDOWS, WINDOWS_ADLOG]) execFileSync("pwsh", ["-NoProfile", "-Command", check(file)]);
 });
 
 // Writes a Brave local storage journal holding each log value as its own write in order
@@ -267,6 +269,22 @@ test("both controller profiles send the plain arrow keys on the d-pad", () => {
     .map(([, dir, code]) => [dir, code.toLowerCase()]));
   // AntiMicroX d-pad directions 1 up, 2 right, 4 down, 8 left and the Qt key codes for the arrows
   assert.deepEqual(codes, { 1: "0x1000013", 2: "0x1000014", 4: "0x1000015", 8: "0x1000012" });
+});
+
+// A program that installs the kiosk, like HTPC Suite, can keep the kiosk's data in its own folder
+test("the windows launcher and log reader keep every data path under -DataRoot", () => {
+  for (const file of [WINDOWS, WINDOWS_ADLOG]) {
+    const script = fs.readFileSync(file, "utf8");
+    const params = script.slice(script.indexOf("param("), script.indexOf("\n)\n"));
+    assert.match(params, /\[string\]\$DataRoot\b/, `${path.basename(file)} takes -DataRoot`);
+    assert.match(script, /if \(-not \$DataRoot\) \{ \$DataRoot = Join-Path \$env:LOCALAPPDATA 'YouTubeTVKiosk' \}/);
+    // The old folder is only ever the default, never written into a path directly
+    assert.equal(script.match(/YouTubeTVKiosk'/g).length, 1, `${path.basename(file)} names the default folder once`);
+  }
+  const windows = fs.readFileSync(WINDOWS, "utf8");
+  for (const name of ["ProfileDir", "ExtDir", "AntiMicroXPidFile"]) {
+    assert.match(windows, new RegExp(`\\$${name} = Join-Path \\$DataRoot `));
+  }
 });
 
 test("both launchers give the profile to controllers that connect after AntiMicroX starts", () => {

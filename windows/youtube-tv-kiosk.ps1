@@ -35,7 +35,11 @@ param(
 
     # User agent preset ps4, cobalt27, ps4firefox, wiiu or tizen, or a full user agent starting with Mozilla/
     # Changing it makes the account look like a new TV device so switch rarely
-    [ValidateScript({ $_ -in 'ps4', 'cobalt27', 'ps4firefox', 'wiiu', 'tizen' -or ($_ -like 'Mozilla/*' -and $_ -notmatch '"') })][string]$UserAgent = 'ps4'
+    [ValidateScript({ $_ -in 'ps4', 'cobalt27', 'ps4firefox', 'wiiu', 'tizen' -or ($_ -like 'Mozilla/*' -and $_ -notmatch '"') })][string]$UserAgent = 'ps4',
+
+    # Folder for the kiosk's own data (its Brave profile, the extension it writes and the AntiMicroX PID), so a program
+    # that installs the kiosk can keep it in its own folder. LOCALAPPDATA YouTubeTVKiosk when not given
+    [string]$DataRoot
 )
 
 # Windows PowerShell 5.1 leaves $PSScriptRoot empty inside param() defaults, so
@@ -55,7 +59,7 @@ if ($NoAntiMicroX) {
 
 $ErrorActionPreference = 'Stop'
 
-$DataRoot = Join-Path $env:LOCALAPPDATA 'YouTubeTVKiosk'
+if (-not $DataRoot) { $DataRoot = Join-Path $env:LOCALAPPDATA 'YouTubeTVKiosk' }
 $ProfileDir = Join-Path $DataRoot 'profile'
 $ExtDir = Join-Path $DataRoot 'force-4k-ext'
 $AntiMicroXPidFile = Join-Path $DataRoot 'antimicrox.pid'

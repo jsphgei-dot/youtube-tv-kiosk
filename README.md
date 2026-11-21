@@ -29,6 +29,8 @@ Needs Brave and AntiMicroX (`winget install AntiMicroX.antimicrox`).
 
 The launcher starts AntiMicroX with the included profile and stops it when the kiosk closes, the same as on Linux. It finds AntiMicroX in its usual install folders or on PATH. Pass `-AntiMicroX "C:\path\to\antimicrox.exe"` for another location, or `-NoAntiMicroX` to use a Steam Input layout that maps the controller to the arrow keys, Enter and Escape instead.
 
+The kiosk keeps its own data (its Brave profile with your YouTube login, the extension it writes and the AntiMicroX PID) in `%LOCALAPPDATA%\YouTubeTVKiosk`. Pass `-DataRoot "C:\path\to\folder"` to keep it somewhere else, as HTPC Suite does to keep the kiosk inside its own folder.
+
 The launcher source is in `launcher/` (rebuild with `build-launcher.cmd`). It is unsigned, so SmartScreen may warn the first time.
 
 ## Exiting
@@ -133,7 +135,7 @@ To release, push to main, write the changes into a notes file and run `python to
 The kiosk logs ads, skips, codecs, errors and fallbacks to its Brave profile (localStorage under `ytkiosk-adlog`). Each platform has a reader that prints the newest entries with local times. It works whether or not the kiosk is running, and it only reads the profile.
 
 * Linux: run `youtube-tv-adlog` (needs Python 3). `-n 100` shows the last 100 entries (`-n 0` shows all), `--json` prints the raw entries, and `--profile DIR` reads a different profile folder.
-* Windows: run `youtube-tv-adlog.cmd` from the extracted zip. `-Count 100` shows the last 100 entries (`-Count 0` shows all), `-Json` prints the raw entries, and `-ProfileDir DIR` reads a different profile folder.
+* Windows: run `youtube-tv-adlog.cmd` from the extracted zip. `-Count 100` shows the last 100 entries (`-Count 0` shows all), `-Json` prints the raw entries, `-DataRoot DIR` reads the profile of a kiosk started with that `-DataRoot`, and `-ProfileDir DIR` reads any other profile folder.
 
 Brave writes the log a few seconds after each event, so the very last entry can lag slightly.
 
