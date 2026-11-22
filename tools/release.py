@@ -19,7 +19,7 @@ REPO = Path(__file__).resolve().parent.parent
 DIST = REPO / "dist"
 UBLOCK = REPO / "ublock-origin"
 SHARED = ["shared/inject.js", "shared/sponsorblock-bridge.js", "shared/sponsorblock-background.js",
-          "shared/client-hints.js", "shared/client-hints-rules.json", "README.md"]
+          "shared/client-hints.js", "shared/client-hints-rules.json", "plugin/kiosk_plugin.py", "README.md"]
 LAYOUT = {
     "linux": SHARED + ["linux/youtube-tv-kiosk.sh", "linux/youtube-tv-adlog", "linux/youtube-tv.gamecontroller.amgp"],
     "windows": SHARED + ["windows/youtube-tv-kiosk.exe", "windows/youtube-tv-kiosk.cmd", "windows/youtube-tv-kiosk.ps1",
