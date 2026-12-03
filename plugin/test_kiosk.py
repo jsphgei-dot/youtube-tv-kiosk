@@ -25,9 +25,7 @@ class KioskSteamGames(test_suite.SteamGames):
     def test_kiosk_layout_sends_keys_and_volume(self):
         m = steam_games.load_manifest(HERE / "steam-games.toml")
         kiosk = next(a["title"] for a in steam_games.all_apps(m) if a["appid"] == 2499359185)
-        text = (HERE.parent / "steam-controller-layouts" / steam_games.layout_folder(kiosk) / "controller_xboxone.vdf").read_text(
-            encoding="utf-8"
-        )
+        text = (PLUGIN / "steam-layout" / "controller_xboxone.vdf").read_text(encoding="utf-8")
         for binding in (
             "key_press RETURN",
             "key_press ESCAPE",
