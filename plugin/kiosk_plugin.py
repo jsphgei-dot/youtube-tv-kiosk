@@ -127,16 +127,28 @@ def register(core):
         except (OSError, ValueError):
             return {}
 
+    # The GitHub token Git keeps for github.com, read without ever asking for a sign in
+    def git_github_token():
+        exe = core.which("git")
+        if not exe:
+            return ""
+        out = core.run([exe, "credential", "fill"], input="protocol=https\nhost=github.com\n\n", env=dict(os.environ, **core.GIT_QUIET))
+        if out.returncode:
+            return ""
+        return next((l.removeprefix("password=") for l in out.stdout.splitlines() if l.startswith("password=")), "")
+
     def latest_kiosk_release():
         gh = core.which("gh")
         if gh:
             out = core.run([gh, "release", "view", "--repo", REPO, "--json", "tagName", "--jq", ".tagName"])
             if out.returncode == 0 and out.stdout.strip():
                 return out.stdout.strip()
+        token = git_github_token()
+        headers = {"Authorization": f"Bearer {token}"} if token else None
         try:
-            return core.fetch_json(f"https://api.github.com/repos/{REPO}/releases/latest", 10)["tag_name"]
+            return core.fetch_json(f"https://api.github.com/repos/{REPO}/releases/latest", 10, headers)["tag_name"]
         except (OSError, ValueError, KeyError):
-            raise core.SuiteError("couldn't reach the YouTube TV kiosk releases, so sign in with gh auth login and try again")
+            raise core.SuiteError("couldn't reach the YouTube TV kiosk releases, so sign in to GitHub in Git or with gh auth login and try again")
 
     # Says what is newer than the kiosk files the suite installed, or nothing when they are current or their source is unknown
     def kiosk_behind():

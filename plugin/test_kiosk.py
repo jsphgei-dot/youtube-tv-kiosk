@@ -233,6 +233,18 @@ class KioskUpdates(test_suite.Updates):
         with mock.patch.object(core, "KIOSK_SOURCE", tmp / "missing.json"):
             self.assertEqual(core.kiosk_behind(), "")
 
+    def test_kiosk_release_without_gh_uses_the_git_sign_in(self):
+        core = self.core
+        fill = mock.Mock(returncode=0, stdout="protocol=https\nhost=github.com\nusername=me\npassword=tok123\n")
+        with (
+            mock.patch.object(core, "which", side_effect=lambda n: None if n == "gh" else "git"),
+            mock.patch.object(core, "run", return_value=fill) as run,
+            mock.patch.object(core, "fetch_json", return_value={"tag_name": "v1.10"}) as fetch,
+        ):
+            self.assertEqual(core.latest_kiosk_release(), "v1.10")
+        self.assertEqual(run.call_args.kwargs["env"]["GCM_INTERACTIVE"], "never")
+        self.assertEqual(fetch.call_args.args[2], {"Authorization": "Bearer tok123"})
+
     def test_kiosk_update_pulls_its_checkout_and_reinstalls_quietly(self):
         core = self.core
         tmp = Path(tempfile.mkdtemp())
