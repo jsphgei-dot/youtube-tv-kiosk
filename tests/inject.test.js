@@ -555,3 +555,159 @@ test("a player error state without an event is still caught", () => {
   assert.equal(k.log("player-error")[0].code, undefined);
   assert.equal(k.log("retry")[0].reason, "player error unknown");
 });
+
+test("the pcm2 flag of the stream urls is logged once per video and value", () => {
+  const k = createKiosk();
+  let url = "https://rr1---sn-abc.googlevideo.com/videoplayback?expire=1&c=TVHTML5&pcm2=yes&sabr=1";
+  k.player.getPlayerResponse = () => ({ streamingData: { serverAbrStreamingUrl: url } });
+  k.advance(3000);
+  k.advance(3000);
+  assert.deepEqual(
+    k.log("stream-flags").map((e) => [e.videoId, e.source, e.pcm2, e.client]),
+    [["vid1", "player-response", "yes", "TVHTML5"]]
+  );
+  k.state.videoId = "vid2";
+  url = "https://rr2---sn-abc.googlevideo.com/videoplayback/c/TVHTML5/pcm2/no/";
+  k.advance(3000);
+  assert.deepEqual(k.log("stream-flags").map((e) => [e.videoId, e.pcm2]), [["vid1", "yes"], ["vid2", "no"]]);
+});
+
+test("a stream url without pcm2 is logged with no value and other hosts are ignored", () => {
+  const k = createKiosk();
+  let url = "https://www.youtube.com/videoplayback?pcm2=yes";
+  k.player.getPlayerResponse = () => ({ streamingData: { adaptiveFormats: [{ url }] } });
+  k.advance(3000);
+  assert.equal(k.log("stream-flags").length, 0);
+  url = "https://rr1---sn-abc.googlevideo.com/videoplayback?c=TVHTML5";
+  k.advance(3000);
+  assert.deepEqual(k.log("stream-flags").map((e) => e.pcm2), [null]);
+});
+
+test("stream requests the page makes log their pcm2 flag", () => {
+  const k = createKiosk();
+  k.advance(3000);
+  k.resource([{ name: "https://rr1---sn-abc.googlevideo.com/videoplayback?c=TVHTML5&pcm2=yes" }]);
+  k.resource([{ name: "https://rr1---sn-abc.googlevideo.com/videoplayback?c=TVHTML5&pcm2=yes&range=2" }]);
+  assert.deepEqual(k.log("stream-flags").map((e) => [e.source, e.pcm2]), [["request", "yes"]]);
+});
+
+test("attestation requests are logged once per video kind and status", () => {
+  const k = createKiosk();
+  k.advance(3000);
+  k.resource([
+    { name: "https://jnn-pa.googleapis.com/$rpc/google.internal.waa.v1.Waa/GenerateIT", responseStatus: 200 },
+    { name: "https://www.youtube.com/api/stats/atr?ns=yt&el=leanback", responseStatus: 0 },
+    { name: "https://www.youtube.com/api/stats/atr?ns=yt&el=leanback&x=2", responseStatus: 0 },
+    { name: "https://www.youtube.com/youtubei/v1/att/get?prettyPrint=false", responseStatus: 200 },
+    { name: "https://www.youtube.com/api/stats/qoe?event=streamingstats", responseStatus: 204 },
+  ]);
+  assert.deepEqual(
+    k.log("attestation-request").map((e) => [e.videoId, e.kind, e.status]),
+    [["vid1", "botguard", 200], ["vid1", "atr", 0], ["vid1", "att-get", 200]]
+  );
+});
+
+const SPS_REJECT = { errorCode: "ump.spsrejectfailure", message: "Something went wrong." };
+
+// Lets pending promise callbacks run
+const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+test("an attestation rejection reloads the page on the video instead of lowering quality", () => {
+  const k = createKiosk();
+  k.advance(1500);
+  k.state.time = 771;
+  k.player.emit("onDetailedError", SPS_REJECT);
+  assert.equal(k.location.reloads, 1);
+  assert.equal(k.location.hash, "#/watch?v=vid1");
+  assert.deepEqual(JSON.parse(k.session["ytkiosk-resume"]), { videoId: "vid1", position: 771, live: false });
+  assert.equal(k.log("quality-fallback").length, 0);
+  assert.equal(k.state.loads.length, 0);
+  assert.equal(k.visitorResets.length, 0, "no visitor reset without pcm2=yes");
+  assert.equal(k.log("session-reload")[0].visitorReset, false);
+});
+
+test("a video is reloaded for a new session only once per launch", () => {
+  const first = createKiosk();
+  first.advance(1500);
+  first.player.emit("onDetailedError", SPS_REJECT);
+  // The reloaded page keeps the tab's session storage
+  const k = createKiosk({ session: first.session, store: first.store });
+  k.advance(1500);
+  k.player.emit("onDetailedError", SPS_REJECT);
+  assert.equal(k.location.reloads, 0);
+  assert.equal(k.log("session-reload-skipped").at(-1).why, "already reloaded");
+});
+
+test("a new launch gets its own session reloads", () => {
+  const first = createKiosk({ replace: { __YTKIOSK_EXIT_TOKEN__: "launch-a" } });
+  first.advance(1500);
+  first.player.emit("onDetailedError", SPS_REJECT);
+  const k = createKiosk({ session: first.session, replace: { __YTKIOSK_EXIT_TOKEN__: "launch-b" } });
+  k.advance(1500);
+  k.player.emit("onDetailedError", SPS_REJECT);
+  assert.equal(k.location.reloads, 1);
+});
+
+test("with pcm2=yes the visitor id is reset once per launch before the reload", async () => {
+  const k = createKiosk({ store: { "sandboxed-visitor-id": "CgtRaDZ4ZTgzcC1OZyiC" } });
+  k.player.getPlayerResponse = () => ({
+    streamingData: { serverAbrStreamingUrl: "https://rr1---sn-abc.googlevideo.com/videoplayback?c=TVHTML5&pcm2=yes" },
+  });
+  k.advance(1500);
+  k.player.emit("onDetailedError", SPS_REJECT);
+  assert.equal(k.visitorResets.length, 1);
+  assert.equal(k.store["sandboxed-visitor-id"], undefined);
+  assert.equal(k.location.reloads, 0, "waits for the cookies to be removed");
+  await flush();
+  assert.equal(k.location.reloads, 1);
+  assert.deepEqual(k.log("visitor-reset")[0].cookiesRemoved, ["VISITOR_INFO1_LIVE"]);
+
+  const next = createKiosk({ session: k.session, store: k.store });
+  next.state.videoId = "vid2";
+  next.player.getPlayerResponse = k.player.getPlayerResponse;
+  next.advance(1500);
+  next.player.emit("onDetailedError", SPS_REJECT);
+  assert.equal(next.visitorResets.length, 0, "only one visitor reset per launch");
+  assert.equal(next.location.reloads, 1);
+});
+
+test("the page reloads even when the visitor reset gets no answer", () => {
+  const k = createKiosk({ visitorResetReply: false });
+  k.player.getPlayerResponse = () => ({
+    streamingData: { serverAbrStreamingUrl: "https://rr1---sn-abc.googlevideo.com/videoplayback?pcm2=yes" },
+  });
+  k.advance(1500);
+  k.player.emit("onDetailedError", SPS_REJECT);
+  assert.equal(k.location.reloads, 0);
+  k.advance(3000);
+  assert.equal(k.location.reloads, 1);
+  assert.equal(k.log("visitor-reset")[0].cookiesRemoved, null);
+});
+
+test("the reloaded page seeks back to where the video stopped", () => {
+  const k = createKiosk({ session: { "ytkiosk-resume": JSON.stringify({ videoId: "vid1", position: 771, live: false }) } });
+  k.advance(1500);
+  assert.deepEqual(k.state.seeks, [771]);
+  assert.equal(k.log("session-resume")[0].resumed, true);
+  assert.equal(k.session["ytkiosk-resume"], undefined);
+  k.advance(3000);
+  assert.deepEqual(k.state.seeks, [771], "seeks only once");
+});
+
+test("a resume for another video gives up after a minute", () => {
+  const k = createKiosk({ session: { "ytkiosk-resume": JSON.stringify({ videoId: "other", position: 300, live: false }) } });
+  k.advance(61500);
+  assert.deepEqual(k.state.seeks, []);
+  assert.equal(k.log("session-resume")[0].resumed, false);
+});
+
+test("a stall fallback saved just before an attestation rejection is undone", () => {
+  const k = createKiosk();
+  k.advance(1500);
+  k.advance(24000);
+  assert.equal(k.log("quality-fallback").length, 1);
+  assert.ok(JSON.parse(k.store["ytkiosk-quality-caps"]).vid1);
+  k.player.emit("onDetailedError", SPS_REJECT);
+  assert.equal(JSON.parse(k.store["ytkiosk-quality-caps"]).vid1, undefined);
+  assert.equal(k.log("session-reload")[0].fallbackUndone, true);
+});

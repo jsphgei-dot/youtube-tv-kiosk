@@ -109,7 +109,7 @@ cat > "$EXT_DIR/manifest.json" <<'EOF'
   "manifest_version": 3,
   "name": "Force YouTube Highest Quality + SponsorBlock + Ad Skip",
   "version": "1.7",
-  "permissions": ["declarativeNetRequest"],
+  "permissions": ["declarativeNetRequest", "cookies"],
   "host_permissions": ["https://sponsor.ajay.app/*", "<all_urls>"],
   "declarative_net_request": {
     "rule_resources": [{ "id": "client-hints", "enabled": true, "path": "client-hints-rules.json" }]

@@ -51,6 +51,9 @@ class FakeElement {
 function createKiosk(options = {}) {
   const clock = { now: 0, timers: [] };
   const store = { ...(options.store || {}) };
+  const session = { ...(options.session || {}) };
+  const location = { hash: "", reloads: 0, reload() { this.reloads++; } };
+  const visitorResets = [];
   const windowListeners = {};
   const pads = [];
 
@@ -142,6 +145,14 @@ function createKiosk(options = {}) {
     postMessage: (data) => {
       const deliver = (reply) => (windowListeners.message || []).forEach((fn) => fn({ source: window, data: reply }));
       deliver(data);
+      // Stands in for the bridge and the worker removing the visitor cookies
+      if (data && data.ytkiosk === "visitor-reset-request") {
+        visitorResets.push(data);
+        if (options.visitorResetReply !== false) {
+          Promise.resolve().then(() => deliver({ ytkiosk: "visitor-reset-response", removed: ["VISITOR_INFO1_LIVE"] }));
+        }
+        return;
+      }
       if (!data || data.ytkiosk !== "sponsorblock-request") return;
       state.fetches.push(
         `https://sponsor.ajay.app/api/skipSegments/${data.prefix}?categories=${encodeURIComponent(JSON.stringify(data.categories))}`,
@@ -152,6 +163,12 @@ function createKiosk(options = {}) {
   };
   window.top = window;
 
+  // Resource timing entries reach the page through the observers it registered
+  const resourceObservers = [];
+  function resource(entries) {
+    resourceObservers.forEach((fn) => fn({ getEntries: () => entries }));
+  }
+
   const sandbox = {
     window,
     document,
@@ -161,7 +178,25 @@ function createKiosk(options = {}) {
     HTMLMediaElement,
     Element,
     MediaSource: { isTypeSupported: () => true },
-    localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => (store[k] = String(v)) },
+    PerformanceObserver: class {
+      constructor(fn) {
+        this.fn = fn;
+      }
+      observe() {
+        resourceObservers.push(this.fn);
+      }
+    },
+    localStorage: {
+      getItem: (k) => (k in store ? store[k] : null),
+      setItem: (k, v) => (store[k] = String(v)),
+      removeItem: (k) => delete store[k],
+    },
+    sessionStorage: {
+      getItem: (k) => (k in session ? session[k] : null),
+      setItem: (k, v) => (session[k] = String(v)),
+      removeItem: (k) => delete session[k],
+    },
+    location,
     crypto: require("crypto").webcrypto,
     TextEncoder,
     KeyboardEvent: class {
@@ -254,7 +289,7 @@ function createKiosk(options = {}) {
     return leaf;
   }
 
-  return { sandbox, state, video, player, document, store, advance, key, openExitMenu, setPad, exitDialogOpen, log, clock, addText, walks, FakeElement };
+  return { sandbox, state, video, player, document, store, advance, key, openExitMenu, setPad, exitDialogOpen, log, clock, addText, walks, resource, session, location, visitorResets, FakeElement };
 }
 
 module.exports = { createKiosk, INJECT_PATH, FakeElement };

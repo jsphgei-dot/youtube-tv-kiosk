@@ -3,6 +3,7 @@
 A controller friendly `youtube.com/tv` kiosk launched from Steam Big Picture. It runs Brave in kiosk mode with a small extension (`shared/inject.js`) that:
 
 * asks for the best quality (or a maximum you set) while letting the player drop down by itself, retries a video that errors or stalls once, and falls back two steps for videos that keep failing, rebuffer or drop too many frames
+* recovers from YouTube's attestation rejection ("Something went wrong" about a minute in) with a fresh session instead of a lower quality
 * makes the browser's client hints match the spoofed Cobalt user agent
 * skips ads (muted, pressing Skip as soon as it appears, rewinding any overshoot or jumping back to the live edge on livestreams) and SponsorBlock segments
 * hides Shorts, dismisses "Are you still watching?", and hides an idle cursor
@@ -78,6 +79,18 @@ By default a saved fallback lasts a day, because a video that fails at first usu
 * Fallbacks saved before this setting existed count as saved on the first launch that uses it.
 
 On a livestream, a fallback reloads the stream at the live edge instead of where you were.
+
+### Attestation rejections
+
+Sometimes YouTube's anti bot check rejects the playback session itself. The video stops about a minute in with "Something went wrong" and the error code `ump.spsrejectfailure`. A lower quality can't fix that, so for this error the kiosk:
+
+* reloads the whole page on the same video for a fresh session and seeks back to where it stopped (livestreams resume at the live edge)
+* undoes a quality fallback that a stall saved in the two minutes before the error, since the stall was the rejection
+* does this at most once per video per launch, so a rejection that lasts can't loop
+
+The kiosk also logs whether each video's stream links carry `pcm2=yes`. [Morphe](https://github.com/MorpheApp/morphe-patches) found that YouTube puts some visitor ids (a browser cookie separate from your sign in) in an A/B test marked this way, and those streams stop after about a minute. When a rejected video had `pcm2=yes`, the kiosk first replaces the visitor id (it clears the visitor cookies and the copy the TV app stores), keeping you signed in. That happens at most once per launch.
+
+The log also records YouTube's attestation calls (`botguard`, `att-get` and `atr`) with their HTTP status, where 0 means the call failed or was blocked.
 
 ### User agent
 

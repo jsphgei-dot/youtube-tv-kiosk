@@ -130,6 +130,7 @@ test("both launchers ship the sponsorblock bridge with permission to reach the a
   const manifests = [JSON.parse(heredoc(linux, "manifest.json")), JSON.parse(windows.match(/'manifest\.json'\) @'\n([\s\S]*?)\n'@/)[1])];
   for (const manifest of manifests) {
     assert.ok(manifest.host_permissions.includes("https://sponsor.ajay.app/*"));
+    assert.ok(manifest.permissions.includes("cookies"), "the worker removes the visitor cookies");
     assert.ok(manifest.content_scripts.some((c) => c.js.includes("sponsorblock-bridge.js") && !c.world && c.all_frames));
     assert.ok(manifest.background.service_worker);
   }

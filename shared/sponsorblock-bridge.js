@@ -9,3 +9,13 @@ window.addEventListener("message", function (event) {
     window.postMessage({ ytkiosk: "sponsorblock-response", id: data.id, videos: response && response.videos, error: response ? response.error : "no response" }, "*");
   });
 });
+// Relays the visitor id reset from inject.js to the background worker
+// The visitor cookies are HttpOnly so only the worker can remove them
+window.addEventListener("message", function (event) {
+  var data = event.data;
+  if (event.source !== window || !data || data.ytkiosk !== "visitor-reset-request") return;
+  chrome.runtime.sendMessage({ type: "ytkiosk-visitor-reset" }, function (response) {
+    if (chrome.runtime.lastError) response = null;
+    window.postMessage({ ytkiosk: "visitor-reset-response", removed: response ? response.removed : null }, "*");
+  });
+});

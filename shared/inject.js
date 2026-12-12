@@ -158,6 +158,7 @@
     var saved = savedStep(videoId);
     var step = saved === undefined ? 0 : saved + 1;
     if (step >= QUALITY_FALLBACKS.length) return;
+    recentFallbacks[videoId] = { previous: qualityCaps[videoId] || null, at: Date.now() };
     saveQualityCap(videoId, step);
     var quality = QUALITY_FALLBACKS[step];
     forceHighestQuality(player);
@@ -174,6 +175,127 @@
     retriedVideos[videoId] = true;
     var at = reloadVideo(player, videoId);
     adLog({ type: "retry", videoId: videoId, reason: reason, position: at.position, live: at.live });
+  }
+
+  // YouTube's attestation rejection (ump.spsrejectfailure) stops a video about a minute in
+  // The server rejects the playback session itself so a lower quality cannot help
+  // As Morphe moves a rejected video to a fresh session the page is reloaded and the video resumes where it stopped
+  // Each video gets one session reload per launch so a lasting rejection cannot loop
+  // When the streams carried pcm2=yes the visitor id is in YouTube's attestation A/B test
+  // and as Morphe does it is replaced once per launch before the reload, which keeps the sign in
+  var ATTESTATION_ERROR = /spsreject|attestation/i;
+  var RESUME_KEY = "ytkiosk-resume";
+  var LAUNCH_STATE_KEY = "ytkiosk-launch-state";
+  var VISITOR_STORAGE_KEY = "sandboxed-visitor-id";
+  var VISITOR_RESET_TIMEOUT_MS = 3000;
+  var RESUME_TIMEOUT_MS = 60000;
+  var RESUME_SLACK_SECONDS = 5;
+  // Fallbacks a stall saved shortly before the rejection are undone since the stall was the rejection
+  var FALLBACK_UNDO_MS = 120000;
+  var recentFallbacks = {};
+  var pcm2ByVideo = {};
+  var pendingResume = takePendingResume();
+  var resumeLoadedAt = Date.now();
+
+  function launchToken() {
+    return typeof EXIT_TOKEN === "string" ? EXIT_TOKEN : "";
+  }
+
+  // Per launch record of the session reloads and the visitor reset kept across reloads of the tab
+  function loadLaunchState() {
+    var state = null;
+    try { state = JSON.parse(sessionStorage.getItem(LAUNCH_STATE_KEY) || "null"); } catch (e) {}
+    if (!state || state.token !== launchToken()) state = { token: launchToken(), reloads: {}, visitorReset: false };
+    return state;
+  }
+
+  function saveLaunchState(state) {
+    try { sessionStorage.setItem(LAUNCH_STATE_KEY, JSON.stringify(state)); } catch (e) {}
+  }
+
+  function takePendingResume() {
+    if (window.top !== window) return null;
+    var resume = null;
+    try {
+      resume = JSON.parse(sessionStorage.getItem(RESUME_KEY) || "null");
+      sessionStorage.removeItem(RESUME_KEY);
+    } catch (e) {}
+    return resume;
+  }
+
+  function undoRecentFallback(videoId) {
+    var recent = recentFallbacks[videoId];
+    delete recentFallbacks[videoId];
+    if (!recent || Date.now() - recent.at > FALLBACK_UNDO_MS) return false;
+    if (recent.previous) qualityCaps[videoId] = recent.previous;
+    else delete qualityCaps[videoId];
+    try { localStorage.setItem(QUALITY_CAPS_KEY, JSON.stringify(qualityCaps)); } catch (e) {}
+    return true;
+  }
+
+  function recoverSession(player, reason) {
+    if (window.top !== window) return;
+    var videoId = videoIdOf(player);
+    if (!videoId) return;
+    var undone = undoRecentFallback(videoId);
+    var state = loadLaunchState();
+    if (state.reloads[videoId] || adActive) {
+      adLog({ type: "session-reload-skipped", videoId: videoId, reason: reason, fallbackUndone: undone, why: adActive ? "ad" : "already reloaded" });
+      return;
+    }
+    state.reloads[videoId] = true;
+    var live = isLive(player, videoOf(player));
+    var position = live ? null : playerTime(player) || 0;
+    var resetVisitor = pcm2ByVideo[videoId] === "yes" && !state.visitorReset;
+    if (resetVisitor) state.visitorReset = true;
+    saveLaunchState(state);
+    try { sessionStorage.setItem(RESUME_KEY, JSON.stringify({ videoId: videoId, position: position, live: live })); } catch (e) {}
+    adLog({ type: "session-reload", videoId: videoId, reason: reason, position: position, live: live, visitorReset: resetVisitor, fallbackUndone: undone });
+    if (resetVisitor) resetVisitorThenReload(videoId);
+    else reloadPage(videoId);
+  }
+
+  // Reloads the page on the watch screen of the video
+  function reloadPage(videoId) {
+    try { location.hash = "#/watch?v=" + encodeURIComponent(videoId); } catch (e) {}
+    location.reload();
+  }
+
+  // The page drops its stored visitor id and the extension worker removes the visitor cookies
+  // which page scripts cannot touch, then the page reloads with a new visitor id either way
+  function resetVisitorThenReload(videoId) {
+    try { localStorage.removeItem(VISITOR_STORAGE_KEY); } catch (e) {}
+    var done = false;
+    function finish(removed) {
+      if (done) return;
+      done = true;
+      adLog({ type: "visitor-reset", videoId: videoId, cookiesRemoved: removed });
+      reloadPage(videoId);
+    }
+    window.addEventListener("message", function (event) {
+      var data = event.data;
+      if (event.source !== window || !data || data.ytkiosk !== "visitor-reset-response") return;
+      finish(data.removed || []);
+    });
+    window.postMessage({ ytkiosk: "visitor-reset-request" }, "*");
+    setTimeout(function () { finish(null); }, VISITOR_RESET_TIMEOUT_MS);
+  }
+
+  // Seeks back to where the video stopped once the reloaded page plays it
+  function resumeAfterSessionReload(player) {
+    if (!pendingResume) return;
+    if (Date.now() - resumeLoadedAt > RESUME_TIMEOUT_MS) {
+      adLog({ type: "session-resume", videoId: pendingResume.videoId, resumed: false });
+      pendingResume = null;
+      return;
+    }
+    if (videoIdOf(player) !== pendingResume.videoId) return;
+    var resume = pendingResume;
+    pendingResume = null;
+    var now = playerTime(player) || 0;
+    var seek = !resume.live && resume.position > RESUME_SLACK_SECONDS && now < resume.position - RESUME_SLACK_SECONDS;
+    if (seek) try { player.seekTo(resume.position); } catch (e) {}
+    adLog({ type: "session-resume", videoId: resume.videoId, resumed: true, position: seek ? resume.position : now });
   }
 
   // Retries then steps down when a playing video makes no progress for STALL_MS
@@ -198,6 +320,7 @@
     playerErrorShown = true;
     detail = detail || {};
     adLog({ type: "player-error", videoId: videoIdOf(player), code: detail.errorCode, detail: detail.errorDetail, message: detail.message });
+    if (ATTESTATION_ERROR.test(String(detail.errorCode || ""))) return recoverSession(player, "player error " + detail.errorCode);
     recoverPlayback(player, "player error " + (detail.errorCode || "unknown"));
   }
 
@@ -251,6 +374,64 @@
     codecLoggedFor = videoId;
     adLog({ type: "codec", videoId: videoId, codecs: stats.codecs, resolution: stats.resolution });
   }
+
+  // Logs whether the stream urls of a video carry pcm2=yes once per video and value
+  // Morphe found YouTube puts some visitor ids in an attestation A/B test marked by a signed pcm2=yes
+  // and those streams stop about a minute in with ump.spsrejectfailure
+  // The value is read from the player response and from the stream requests the page makes
+  var streamFlagsLogged = {};
+  function streamParam(url, name) {
+    var match = new RegExp("[?&/]" + name + "[=/]([^&/?#]*)").exec(String(url));
+    return match ? decodeURIComponent(match[1]) : null;
+  }
+  function logStreamFlags(videoId, url, source) {
+    if (!videoId || !/^https:\/\/[^/?#]*\.googlevideo\.com[/?]/.test(String(url))) return;
+    var pcm2 = streamParam(url, "pcm2");
+    if (pcm2) pcm2ByVideo[videoId] = pcm2;
+    var key = videoId + "|" + source + "|" + pcm2;
+    if (streamFlagsLogged[key]) return;
+    streamFlagsLogged[key] = true;
+    adLog({ type: "stream-flags", videoId: videoId, source: source, pcm2: pcm2, client: streamParam(url, "c") });
+  }
+  function logPlayerResponseFlags(player) {
+    var response;
+    try { response = player.getPlayerResponse && player.getPlayerResponse(); } catch (e) { return; }
+    var streaming = response && response.streamingData;
+    if (!streaming) return;
+    var formats = streaming.adaptiveFormats || [];
+    var url = streaming.serverAbrStreamingUrl || (formats[0] && formats[0].url);
+    if (url) logStreamFlags(videoIdOf(player), url, "player-response");
+  }
+  // Logs the attestation requests of the page once per video and kind with their HTTP status
+  // The player proves the playback is real with BotGuard (jnn-pa.googleapis.com and att/get)
+  // and reports it to /api/stats/atr, and the server stops the stream when that never arrives
+  // A status of 0 means the request failed or was blocked
+  var ATTESTATION_REQUESTS = [
+    ["botguard", /^https:\/\/jnn-pa\.googleapis\.com\//],
+    ["att-get", /^https:\/\/[^/?#]*youtube\.com\/youtubei\/v1\/att\/get/],
+    ["atr", /^https:\/\/[^/?#]*youtube\.com\/api\/stats\/atr/]
+  ];
+  var attestationLogged = {};
+  function logAttestationRequest(videoId, entry) {
+    ATTESTATION_REQUESTS.forEach(function (kind) {
+      if (!kind[1].test(String(entry.name))) return;
+      var status = typeof entry.responseStatus === "number" ? entry.responseStatus : null;
+      var key = videoId + "|" + kind[0] + "|" + status;
+      if (attestationLogged[key]) return;
+      attestationLogged[key] = true;
+      adLog({ type: "attestation-request", videoId: videoId || null, kind: kind[0], status: status });
+    });
+  }
+  try {
+    new PerformanceObserver(function (list) {
+      var player = findMoviePlayer();
+      var videoId = player && videoIdOf(player);
+      list.getEntries().forEach(function (entry) {
+        logStreamFlags(videoId, entry.name, "request");
+        logAttestationRequest(videoId, entry);
+      });
+    }).observe({ type: "resource", buffered: true });
+  } catch (e) {}
 
   // SponsorBlock skips segments using a SHA-256 hash prefix lookup
   // so the server only learns the first four hex digits of the video ID hash
@@ -707,8 +888,10 @@
     var player = findMoviePlayer();
     if (!player) return;
     watchPlayer(player);
+    resumeAfterSessionReload(player);
     forceHighestQuality(player);
     logPlaybackCodec(player);
+    logPlayerResponseFlags(player);
     skipSponsorSegments(player);
     checkPlayerError(player);
     var video = videoOf(player);
