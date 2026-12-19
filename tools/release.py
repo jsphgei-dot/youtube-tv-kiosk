@@ -21,12 +21,15 @@ UBLOCK = REPO / "ublock-origin"
 SHARED = ["shared/inject.js", "shared/sponsorblock-bridge.js", "shared/sponsorblock-background.js",
           "shared/client-hints.js", "shared/client-hints-rules.json", "README.md"]
 LAYOUT = {
-    "linux": SHARED + ["linux/youtube-tv-kiosk.sh", "linux/youtube-tv-adlog", "linux/youtube-tv.gamecontroller.amgp"],
+    "linux": SHARED + ["linux/youtube-tv-kiosk.sh", "linux/youtube-tv-adlog", "linux/youtube-tv.gamecontroller.amgp",
+                       "suite/add_on.py", "suite/install.sh", "suite/stage.sh", "suite/steam-games.toml", "suite/youtube-tv-kiosk.desktop"],
     "windows": SHARED + ["windows/youtube-tv-kiosk.exe", "windows/youtube-tv-kiosk.cmd", "windows/youtube-tv-kiosk.ps1",
                          "windows/youtube-tv-adlog.cmd", "windows/youtube-tv-adlog.ps1", "windows/youtube-tv.gamecontroller.amgp",
-                         "windows/launcher/youtube-tv-kiosk.cs", "windows/launcher/build-launcher.cmd"],
+                         "windows/launcher/youtube-tv-kiosk.cs", "windows/launcher/build-launcher.cmd",
+                         "suite/add_on.py", "suite/install.ps1", "suite/stage.ps1", "suite/steam-games.toml",
+                         "suite/steam-layouts/youtube-tv-kiosk/controller_xboxone.vdf"],
 }
-EXECUTABLE = {"youtube-tv-kiosk.sh", "youtube-tv-adlog"}
+EXECUTABLE = {"youtube-tv-kiosk.sh", "youtube-tv-adlog", "install.sh"}
 
 
 def run(*cmd, capture=True):
@@ -112,7 +115,8 @@ def build_zips(stamp):
                     add(z, f"{top}ublock-origin/{rel}", path.read_bytes(), 0o100644, stamp)
             for rel in files:
                 src = REPO / rel
-                inner = "launcher/" + src.name if rel.startswith("windows/launcher/") else src.name
+                # The suite add-on keeps its folder, since the suite copies it whole
+                inner = rel if rel.startswith("suite/") else "launcher/" + src.name if rel.startswith("windows/launcher/") else src.name
                 add(z, top + inner, src.read_bytes(), 0o100755 if src.name in EXECUTABLE else 0o100644, stamp)
         out[dest.name] = hashlib.sha256(dest.read_bytes()).hexdigest()
         print(f"{dest.name}  {dest.stat().st_size} bytes  sha256 {out[dest.name]}")
