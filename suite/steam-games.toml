@@ -1,0 +1,7 @@
+[[app]]
+title = "youtube-tv-kiosk"
+kind = "media"
+appid = 2499359185
+linux = { exe = '"{home}/.local/bin/youtube-tv-kiosk.sh"', start = "{home}/.local/bin/", options = "--flatpak-installation htpc-suite" }
+windows = { exe = '"{localappdata}/htpc-suite/programs/youtube-tv-kiosk/youtube-tv-kiosk.exe"', options = '{kiosk_data}-BravePath "{exe?:brave.exe}" -AntiMicroX "{exe?:antimicrox.exe}"' }
+sgdb = 5329929

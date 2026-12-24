@@ -2,3 +2,4 @@ ublock-origin/
 dist/
 *.exe
 node_modules/
+__pycache__/
